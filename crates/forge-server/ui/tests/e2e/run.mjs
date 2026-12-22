@@ -244,6 +244,21 @@ await check('plugin catalog lists bundled plugins and installs one', async () =>
   await key('Escape');
   const ps = await apiCall('/plugins'); if (!ps.some(p => p.name === 'event-stats')) throw new Error('not installed');
 });
+await check('installed plugin can be enabled and disabled from its card', async () => {
+  await go('plugins');
+  const card = `[...document.querySelectorAll('.plugin-card')].find(c => c.textContent.includes('event-stats'))`;
+  const btn = (label) => `${card}?.querySelector && [...${card}.querySelectorAll('button')].find(b => b.textContent.trim() === '${label}')`;
+  await waitFor(btn('Review & enable'));
+  await evaluate(`${btn('Review & enable')}.click()`);
+  await waitFor(`[...document.querySelectorAll('.dialog button')].some(b => b.textContent.trim() === 'Enable')`);
+  await evaluate(`[...document.querySelectorAll('.dialog button')].find(b => b.textContent.trim() === 'Enable').click()`);
+  await waitFor(btn('Disable'), 10000);
+  for (let i = 0; i < 40; i++) { if ((await apiCall('/plugins')).find(p => p.name === 'event-stats')?.enabled) break; await sleep(150); }
+  if (!(await apiCall('/plugins')).find(p => p.name === 'event-stats')?.enabled) throw new Error('plugin not enabled');
+  await evaluate(`${btn('Disable')}.click()`);
+  await waitFor(btn('Review & enable'), 10000);
+  if ((await apiCall('/plugins')).find(p => p.name === 'event-stats')?.enabled) throw new Error('plugin still enabled');
+});
 await check('settings save persists and invalid values are rejected in place', async () => {
   await go('settings/general'); await waitFor(`document.querySelector('.panel-foot .btn.primary')`);
   await evaluate(`const i = [...document.querySelectorAll('.field')].find(f => f.textContent.includes('Sample interval while watching')).querySelector('input'); i.value = '10'; i.dispatchEvent(new Event('input')); return true`);

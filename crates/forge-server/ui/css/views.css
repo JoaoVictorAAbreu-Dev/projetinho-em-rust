@@ -14,7 +14,10 @@
 /* Plugins */
 .plugin-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: var(--s-3); }
 .plugin-card { display: flex; flex-direction: column; gap: var(--s-3); padding: var(--s-4); border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--bg-surface); min-height: 168px; transition: border-color var(--dur-1); }
-a.plugin-card:hover { border-color: var(--line-strong); }
+a.plugin-card:hover, .plugin-card.clickable:hover { border-color: var(--line-strong); }
+.plugin-card.clickable { cursor: pointer; }
+a.pc-name { color: var(--fg); text-decoration: none; }
+a.pc-name:hover { text-decoration: underline; }
 .plugin-card[data-state="bad"] { border-color: color-mix(in srgb, var(--err) 40%, var(--line)); }
 .pl-icon { width: 32px; height: 32px; border-radius: var(--r-md); display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); flex: none; }
 .pl-icon .ico { width: 16px; height: 16px; }

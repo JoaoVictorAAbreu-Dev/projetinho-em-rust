@@ -62,13 +62,27 @@ export default function plugins(root, ctx) {
 /** @param {any} p */
 function installedCard(p) {
   const bad = ['quarantined', 'error', 'tampered', 'blocked', 'incompatible'].includes(p.status);
-  return h('a', { class: 'plugin-card', href: href('plugins', p.name), 'data-state': bad ? 'bad' : p.running ? 'ok' : 'idle' },
-    h('div', { class: 'row' }, h('span', { class: 'pl-icon' }, icon('plugin')), h('div', { class: 'grow col', style: { gap: 0 } }, h('span', { class: 'pc-name' }, p.name), h('span', { class: 'subtle xs' }, `v${p.version}${p.manifest.author ? ' · ' + p.manifest.author : ''}`)), StatusBadge(p.running ? 'running' : p.status)),
+  // A card, not a link: it holds its own buttons. The name is the link; clicking empty card space opens it too.
+  const card = h('div', { class: 'plugin-card clickable', 'data-state': bad ? 'bad' : p.running ? 'ok' : 'idle', onclick: (/** @type {MouseEvent} */ e) => { if (!/** @type {Element} */ (e.target).closest('a,button')) go(`plugins/${p.name}`); } },
+    h('div', { class: 'row' }, h('span', { class: 'pl-icon' }, icon('plugin')), h('div', { class: 'grow col', style: { gap: 0 } }, h('a', { class: 'pc-name', href: href('plugins', p.name) }, p.name), h('span', { class: 'subtle xs' }, `v${p.version}${p.manifest.author ? ' · ' + p.manifest.author : ''}`)), StatusBadge(p.running ? 'running' : p.status)),
     h('p', { class: 'pl-desc' }, p.manifest.description || 'No description.'),
     h('div', { class: 'row wrap gap-1' }, p.manifest.category ? Chip(p.manifest.category) : null, Badge(`${p.granted.length}/${p.manifest.permissions.length} permissions`, 'outline', 'shield'),
       p.compatible ? null : Badge('incompatible', 'warn', 'alert'), p.crash_count ? Badge(plural(p.crash_count, 'crash', 'crashes'), 'err') : null,
-      p.sandbox ? Badge(p.sandbox, 'neutral', 'lock') : null));
+      p.sandbox ? Badge(p.sandbox, 'neutral', 'lock') : null),
+    h('div', { class: 'row', style: { marginTop: 'auto' } }, h('span', { class: 'subtle xs grow' }, p.running ? `running · pid ${p.pid}` : p.enabled ? 'enabled · not running' : 'disabled'), ...cardActions(p)));
+  return card;
 }
+
+/** Primary actions for an installed plugin (same operations as its detail page). @param {any} p */
+function cardActions(p) {
+  const done = () => refresh('plugins');
+  if (!p.enabled) return [Button({ label: 'Review & enable', icon: 'shield', size: 'sm', variant: 'primary', disabled: !p.compatible, title: p.compatible ? '' : 'Incompatible with this FORGE version', onClick: () => enableDialog(p) })];
+  return [
+    Button({ label: 'Restart', icon: 'refresh', size: 'sm', variant: 'ghost', onClick: () => act('Restart', () => post(`/plugins/${p.name}/restart`), `${p.name} restarted`).then(done) }),
+    Button({ label: 'Disable', icon: 'pauseCircle', size: 'sm', onClick: () => act('Disable', () => post(`/plugins/${p.name}/disable`), `${p.name} disabled`).then(done) }),
+  ];
+}
+
 
 /** @param {any} c */
 function catalogCard(c) {
