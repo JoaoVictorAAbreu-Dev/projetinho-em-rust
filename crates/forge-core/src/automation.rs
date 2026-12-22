@@ -522,6 +522,10 @@ impl Engine {
         let (status, err) = if cancel.is_cancelled() {
             if self.shutdown.is_cancelled() { ("interrupted", Some("FORGE shut down during run".to_string())) } else { ("cancelled", Some("cancelled by user".to_string())) }
         } else if let Some(f) = failure { ("failed", Some(f)) } else { ("succeeded", None) };
+        // Release concurrency permits BEFORE publishing the terminal state: anyone who
+        // observes "finished" must be able to start the workflow again immediately.
+        drop(_w);
+        drop(_g);
         self.finish(run_id, wf_id, event, "running", status, err.as_deref()).await
     }
 
