@@ -40,6 +40,9 @@ pub struct Sample {
     pub disks: Vec<DiskInfo>,
     pub net_rx: u64,
     pub net_tx: u64,
+    /// Disk throughput in bytes/sec (whole devices; Linux only, 0 elsewhere).
+    pub disk_read: u64,
+    pub disk_write: u64,
     pub load1: f64,
     pub self_cpu: f64,
     pub self_mem: u64,
@@ -119,6 +122,7 @@ impl Monitor {
         let mut disks = Disks::new_with_refreshed_list().ok();
         let mut nets = if proc_net_dev().is_some() { None } else { Networks::new_with_refreshed_list().ok() };
         let mut net_prev: Option<(u64, u64)> = None;
+        let mut io_prev: Option<(u64, u64, Instant)> = None;
         let self_pid = Pid::from_u32(std::process::id());
         let ncpu = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1) as f32;
         let mut last_proc = Instant::now() - Duration::from_secs(3600);
@@ -195,11 +199,20 @@ impl Monitor {
                 }
                 rx = (rx as f64 / dt) as u64; tx = (tx as f64 / dt) as u64;
             }
+            let (mut disk_read, mut disk_write) = (0u64, 0u64);
+            if let Some((r, w)) = proc_diskstats() {
+                if let Some((pr, pw, at)) = io_prev {
+                    let dt = at.elapsed().as_secs_f64().max(0.001);
+                    disk_read = (r.saturating_sub(pr) as f64 / dt) as u64;
+                    disk_write = (w.saturating_sub(pw) as f64 / dt) as u64;
+                }
+                io_prev = Some((r, w, Instant::now()));
+            }
             let (self_cpu, self_mem) = sys.process(self_pid).map(|p| ((p.cpu_usage() / ncpu) as f64, p.memory())).unwrap_or((0.0, 0));
             let sample = Sample {
                 ts: now_ms(), cpu: sys.global_cpu_usage() as f64, per_core: sys.cpus().iter().map(|c| c.usage()).collect(),
                 mem_used: sys.used_memory(), mem_total: sys.total_memory(), swap_used: sys.used_swap(), swap_total: sys.total_swap(),
-                disk_used, disk_total, disks: dlist, net_rx: rx, net_tx: tx,
+                disk_used, disk_total, disks: dlist, net_rx: rx, net_tx: tx, disk_read, disk_write,
                 load1: System::load_average().map(|l| l.one).unwrap_or(0.0), self_cpu, self_mem,
                 sample_cost_us: t0.elapsed().as_micros() as u64,
             };
@@ -253,8 +266,8 @@ impl Monitor {
             if last_persist.elapsed() >= Duration::from_secs(10) {
                 last_persist = Instant::now();
                 let s = sample.clone();
-                let _ = db.with(|c| { c.execute("INSERT OR REPLACE INTO metrics(ts,cpu,mem_used,mem_total,swap_used,swap_total,disk_used,disk_total,net_rx,net_tx,load1,self_cpu) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",
-                    rusqlite::params![s.ts, s.cpu, s.mem_used as i64, s.mem_total as i64, s.swap_used as i64, s.swap_total as i64, s.disk_used as i64, s.disk_total as i64, s.net_rx as i64, s.net_tx as i64, s.load1, s.self_cpu])?; Ok(()) });
+                let _ = db.with(|c| { c.execute("INSERT OR REPLACE INTO metrics(ts,cpu,mem_used,mem_total,swap_used,swap_total,disk_used,disk_total,net_rx,net_tx,load1,self_cpu,disk_read,disk_write) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)",
+                    rusqlite::params![s.ts, s.cpu, s.mem_used as i64, s.mem_total as i64, s.swap_used as i64, s.swap_total as i64, s.disk_used as i64, s.disk_total as i64, s.net_rx as i64, s.net_tx as i64, s.load1, s.self_cpu, s.disk_read as i64, s.disk_write as i64])?; Ok(()) });
             }
             let cur_bucket = now_ms() / 60_000 * 60_000;
             if cur_bucket != bucket_start && !bucket.is_empty() {
@@ -265,9 +278,12 @@ impl Monitor {
                 let last = bucket.last().unwrap().clone();
                 let rx_avg = (bucket.iter().map(|s| s.net_rx as f64).sum::<f64>() / n) as i64;
                 let tx_avg = (bucket.iter().map(|s| s.net_tx as f64).sum::<f64>() / n) as i64;
+                let dr_avg = (bucket.iter().map(|s| s.disk_read as f64).sum::<f64>() / n) as i64;
+                let dw_avg = (bucket.iter().map(|s| s.disk_write as f64).sum::<f64>() / n) as i64;
+                let mem_max = bucket.iter().map(|s| s.mem_used).max().unwrap_or(0) as i64;
                 let bs = bucket_start; let cnt = bucket.len() as i64;
-                let _ = db.with(|c| { c.execute("INSERT OR REPLACE INTO metrics_1m(ts,cpu_avg,cpu_max,mem_avg,disk_used,net_rx,net_tx,samples) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
-                    rusqlite::params![bs, cpu_avg, cpu_max, mem_avg, last.disk_used as i64, rx_avg, tx_avg, cnt])?; Ok(()) });
+                let _ = db.with(|c| { c.execute("INSERT OR REPLACE INTO metrics_1m(ts,cpu_avg,cpu_max,mem_avg,disk_used,net_rx,net_tx,samples,disk_read,disk_write,mem_max) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
+                    rusqlite::params![bs, cpu_avg, cpu_max, mem_avg, last.disk_used as i64, rx_avg, tx_avg, cnt, dr_avg, dw_avg, mem_max])?; Ok(()) });
                 bucket.clear(); bucket_start = cur_bucket;
             }
             if last_prune.elapsed() >= Duration::from_secs(600) {
@@ -295,6 +311,23 @@ impl Monitor {
             bus.emit("system.anomaly.resolved", serde_json::json!({"kind": kind}));
         }
     }
+}
+
+/// Total (read, written) bytes over whole block devices from /proc/diskstats.
+/// Partitions, loop/ram/zram and device-mapper nodes are skipped to avoid double counting.
+pub fn proc_diskstats() -> Option<(u64, u64)> {
+    let text = std::fs::read_to_string("/proc/diskstats").ok()?;
+    let (mut r, mut w) = (0u64, 0u64);
+    for line in text.lines() {
+        let f: Vec<&str> = line.split_whitespace().collect();
+        if f.len() < 10 { continue; }
+        let name = f[2];
+        if ["loop", "ram", "zram", "dm-", "sr", "fd"].iter().any(|p| name.starts_with(p)) { continue; }
+        if !std::path::Path::new("/sys/block").join(name).exists() { continue; } // partitions live under their disk
+        r += f[5].parse::<u64>().unwrap_or(0) * 512;
+        w += f[9].parse::<u64>().unwrap_or(0) * 512;
+    }
+    Some((r, w))
 }
 
 /// Total (rx, tx) bytes over non-loopback interfaces from /proc/net/dev.
@@ -334,24 +367,24 @@ pub fn anomalies(db: &Db, limit: i64) -> Result<Vec<Anomaly>> {
 }
 
 #[derive(Debug, Clone, Serialize)]
-pub struct HistoryPoint { pub ts: i64, pub cpu: f64, pub cpu_max: f64, pub mem_used: i64, pub disk_used: i64, pub net_rx: i64, pub net_tx: i64 }
+pub struct HistoryPoint { pub ts: i64, pub cpu: f64, pub cpu_max: f64, pub mem_used: i64, pub disk_used: i64, pub net_rx: i64, pub net_tx: i64, pub disk_read: i64, pub disk_write: i64 }
 
 /// Historical metrics. Short ranges come from raw samples, long ones from 1-minute rollups.
 pub fn history(db: &Db, since_ms: i64) -> Result<Vec<HistoryPoint>> {
     let range = now_ms() - since_ms;
     db.read(|c| {
         let v = if range <= 2 * 3_600_000 {
-            let mut st = c.prepare("SELECT ts,cpu,cpu,mem_used,disk_used,net_rx,net_tx FROM metrics WHERE ts>=?1 ORDER BY ts")?;
+            let mut st = c.prepare("SELECT ts,cpu,cpu,mem_used,disk_used,net_rx,net_tx,disk_read,disk_write FROM metrics WHERE ts>=?1 ORDER BY ts")?;
             st.query_map([since_ms], map_hist)?.collect::<rusqlite::Result<Vec<_>>>()?
         } else {
-            let mut st = c.prepare("SELECT ts,cpu_avg,cpu_max,mem_avg,disk_used,net_rx,net_tx FROM metrics_1m WHERE ts>=?1 ORDER BY ts")?;
+            let mut st = c.prepare("SELECT ts,cpu_avg,cpu_max,mem_avg,disk_used,net_rx,net_tx,disk_read,disk_write FROM metrics_1m WHERE ts>=?1 ORDER BY ts")?;
             st.query_map([since_ms], map_hist)?.collect::<rusqlite::Result<Vec<_>>>()?
         };
         Ok(v)
     })
 }
 fn map_hist(r: &rusqlite::Row) -> rusqlite::Result<HistoryPoint> {
-    Ok(HistoryPoint { ts: r.get(0)?, cpu: r.get(1)?, cpu_max: r.get(2)?, mem_used: r.get(3)?, disk_used: r.get(4)?, net_rx: r.get(5)?, net_tx: r.get(6)? })
+    Ok(HistoryPoint { ts: r.get(0)?, cpu: r.get(1)?, cpu_max: r.get(2)?, mem_used: r.get(3)?, disk_used: r.get(4)?, net_rx: r.get(5)?, net_tx: r.get(6)?, disk_read: r.get(7)?, disk_write: r.get(8)? })
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -415,5 +448,12 @@ mod tests {
     #[test]
     fn proc_net_dev_parses_on_linux() {
         if cfg!(target_os = "linux") { assert!(proc_net_dev().is_some()); }
+    }
+    #[test]
+    fn proc_diskstats_counts_whole_disks_only() {
+        if cfg!(target_os = "linux") {
+            let (r, _) = proc_diskstats().unwrap();
+            assert!(r > 0, "a running system has read something from disk");
+        }
     }
 }

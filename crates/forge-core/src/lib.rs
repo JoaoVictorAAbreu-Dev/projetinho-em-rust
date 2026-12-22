@@ -10,6 +10,7 @@
 //! `Core` owns all modules and is the single composition root. The HTTP server and the
 //! CLI are thin adapters over it.
 
+pub mod analytics;
 pub mod automation;
 pub mod config;
 pub mod db;
@@ -312,6 +313,44 @@ impl Core {
                 "detail": serde_json::from_str::<Value>(&r.get::<_, String>(3)?).unwrap_or_default(), "outcome": r.get::<_, String>(4)?})))?.collect::<rusqlite::Result<_>>()?;
             Ok(v)
         })
+    }
+
+    /// Environment and data health report for the Settings → Diagnostics view.
+    pub fn diagnostics(&self) -> Result<Value> {
+        let file_size = |p: &std::path::Path| std::fs::metadata(p).map(|m| m.len()).unwrap_or(0);
+        let wal = std::path::PathBuf::from(format!("{}-wal", self.paths.db.display()));
+        let (counts, integrity) = self.db.read(|c| {
+            let n = |t: &str| -> rusqlite::Result<i64> { c.query_row(&format!("SELECT COUNT(*) FROM {t}"), [], |r| r.get(0)) };
+            Ok((json!({"events": n("events")?, "task_runs": n("task_runs")?, "workflow_runs": n("workflow_runs")?, "metrics": n("metrics")?,
+                "metrics_1m": n("metrics_1m")?, "anomalies": n("anomalies")?, "audit_log": n("audit_log")?, "projects": n("projects")?}),
+                c.query_row("PRAGMA quick_check", [], |r| r.get::<_, String>(0))?))
+        })?;
+        let git_version = std::process::Command::new("git").arg("--version").output().ok().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string());
+        let bwrap_version = std::process::Command::new("bwrap").arg("--version").output().ok().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string());
+        let py = std::process::Command::new("python3").arg("--version").output().ok().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string());
+        let kernel = std::fs::read_to_string("/proc/sys/kernel/osrelease").ok().map(|s| s.trim().to_string());
+        Ok(json!({
+            "version": env!("CARGO_PKG_VERSION"), "uptime_ms": now_ms() - self.started_at, "data_dir": self.paths.root, "config_path": self.config.path(),
+            "db": {"path": self.paths.db, "bytes": file_size(&self.paths.db), "wal_bytes": file_size(&wal), "schema_version": self.db.schema_version()?, "quick_check": integrity, "rows": counts},
+            "events_dropped": self.bus.dropped_count(),
+            "tools": {"git": git_version, "bubblewrap": bwrap_version, "python3": py, "sandbox_usable": plugins::bubblewrap_available()},
+            "os": {"kernel": kernel, "arch": std::env::consts::ARCH, "family": std::env::consts::OS},
+            "recovery": *self.recovery_log.lock().unwrap(),
+        }))
+    }
+
+    /// Data maintenance actions (audited). Returns a human-readable summary.
+    pub async fn maintenance(&self, action: &str) -> Result<String> {
+        let a = action.to_string();
+        let msg = self.db.call(move |c| Ok(match a.as_str() {
+            "vacuum" => { c.execute_batch("PRAGMA wal_checkpoint(TRUNCATE); VACUUM;")?; "database compacted".to_string() }
+            "clear_task_history" => format!("{} finished task runs deleted", c.execute("DELETE FROM task_runs WHERE status != 'running'", [])?),
+            "clear_events" => format!("{} events deleted", c.execute("DELETE FROM events", [])?),
+            "clear_resolved_anomalies" => format!("{} resolved anomalies deleted", c.execute("DELETE FROM anomalies WHERE resolved_at IS NOT NULL", [])?),
+            other => return Err(Error::invalid(format!("unknown maintenance action {other:?}"))),
+        })).await?;
+        self.db.audit("user", "maintenance", json!({"action": action, "result": msg}), "allowed");
+        Ok(msg)
     }
 
     /// Graceful shutdown: stop accepting work, cancel runs/tasks (recorded as interrupted),

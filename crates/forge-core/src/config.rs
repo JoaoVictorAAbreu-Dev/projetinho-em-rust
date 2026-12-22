@@ -88,6 +88,8 @@ pub struct PluginsConfig {
     pub max_restarts: u32,
     pub memory_limit_mb: u64,
     pub cpu_time_limit_secs: u64,
+    /// Local folders containing plugin folders, browsable in the plugin catalog.
+    pub catalog_dirs: Vec<PathBuf>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -95,6 +97,10 @@ pub struct PluginsConfig {
 pub struct UiConfig {
     pub theme: String,
     pub shortcuts: BTreeMap<String, String>,
+    /// Event kinds (prefixes) that raise toast notifications in the UI.
+    pub notify_on: Vec<String>,
+    pub sidebar_collapsed: bool,
+    pub density: String,
 }
 
 impl Default for Config {
@@ -159,18 +165,21 @@ impl Default for AutomationConfig {
 
 impl Default for PluginsConfig {
     fn default() -> Self {
-        PluginsConfig { enabled: true, require_sandbox: true, request_timeout_ms: 5000, max_restarts: 3, memory_limit_mb: 512, cpu_time_limit_secs: 300 }
+        PluginsConfig { enabled: true, require_sandbox: true, request_timeout_ms: 5000, max_restarts: 3, memory_limit_mb: 512, cpu_time_limit_secs: 300, catalog_dirs: vec![] }
     }
 }
 
 impl Default for UiConfig {
     fn default() -> Self {
         let shortcuts = [
-            ("palette", "mod+k"), ("goto.dashboard", "g d"), ("goto.projects", "g p"), ("goto.search", "/"),
-            ("goto.automations", "g a"), ("goto.system", "g s"), ("goto.plugins", "g x"), ("goto.activity", "g l"),
-            ("goto.settings", "g ,"), ("toggle.theme", "mod+shift+l"), ("workspace.scan", "mod+shift+r"),
+            ("palette", "mod+k"), ("projects.search", "mod+p"), ("goto.settings", "mod+,"), ("workspace.new", "mod+shift+n"),
+            ("goto.dashboard", "g d"), ("goto.projects", "g p"), ("goto.search", "/"), ("goto.automations", "g a"),
+            ("goto.system", "g s"), ("goto.plugins", "g x"), ("goto.commands", "g c"), ("toggle.sidebar", "mod+b"),
+            ("toggle.theme", "mod+shift+l"), ("workspace.scan", "mod+shift+r"), ("notifications", "mod+shift+i"),
         ].iter().map(|(a, b)| (a.to_string(), b.to_string())).collect();
-        UiConfig { theme: "system".into(), shortcuts }
+        UiConfig { theme: "dark".into(), shortcuts, notify_on: vec!["notification".into(), "system.anomaly".into(), "plugin.crashed".into(),
+            "plugin.quarantined".into(), "automation.run.finished".into(), "task.finished".into(), "automation.guard".into()],
+            sidebar_collapsed: false, density: "comfortable".into() }
     }
 }
 
@@ -194,6 +203,8 @@ impl Config {
         if !(1..=64).contains(&self.automation.max_chain_depth) { p.push("automation.max_chain_depth must be 1..=64".into()); }
         if self.plugins.request_timeout_ms < 100 { p.push("plugins.request_timeout_ms must be >= 100".into()); }
         if !["system", "dark", "light"].contains(&self.ui.theme.as_str()) { p.push("ui.theme must be system|dark|light".into()); }
+        if !["comfortable", "compact"].contains(&self.ui.density.as_str()) { p.push("ui.density must be comfortable|compact".into()); }
+        for (k, v) in &self.ui.shortcuts { if v.trim().is_empty() || v.len() > 40 { p.push(format!("shortcut {k} is invalid")); } }
         p
     }
 }
@@ -233,7 +244,9 @@ pub struct LoadReport {
 fn parse_config(text: &str) -> Result<(Config, Option<u32>, bool)> {
     let raw: toml::Value = toml::from_str(text).map_err(|e| Error::invalid(format!("TOML parse error: {e}")))?;
     let (migrated, from) = migrate_value(raw)?;
-    let cfg: Config = migrated.try_into().map_err(|e: toml::de::Error| Error::invalid(format!("config schema error: {e}")))?;
+    let mut cfg: Config = migrated.try_into().map_err(|e: toml::de::Error| Error::invalid(format!("config schema error: {e}")))?;
+    // Actions added in newer versions get their default binding; user bindings are kept.
+    for (k, v) in UiConfig::default().shortcuts { cfg.ui.shortcuts.entry(k).or_insert(v); }
     let problems = cfg.validate();
     if !problems.is_empty() { return Err(Error::invalid(problems.join("; "))); }
     let newer = from > CONFIG_VERSION;

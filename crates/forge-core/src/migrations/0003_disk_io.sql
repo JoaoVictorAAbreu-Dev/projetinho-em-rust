@@ -1,0 +1,6 @@
+-- FORGE schema v3: disk I/O throughput (bytes/sec) alongside usage
+ALTER TABLE metrics ADD COLUMN disk_read INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE metrics ADD COLUMN disk_write INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE metrics_1m ADD COLUMN disk_read INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE metrics_1m ADD COLUMN disk_write INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE metrics_1m ADD COLUMN mem_max INTEGER NOT NULL DEFAULT 0;

@@ -81,6 +81,9 @@ pub struct Manifest {
     pub description: String,
     #[serde(default)]
     pub author: String,
+    /// Free-form grouping shown in the plugin browser (e.g. "analysis", "automation").
+    #[serde(default)]
+    pub category: String,
     pub forge_api: String,
     /// Program and arguments, resolved inside the sandbox (cwd = plugin dir).
     pub entry: Vec<String>,
@@ -112,6 +115,7 @@ impl Manifest {
             return Err(Error::invalid("subscribes requires the events:subscribe permission"));
         }
         for c in &self.commands { if c.id.is_empty() || c.id.len() > 64 { return Err(Error::invalid("invalid command id")); } }
+        if self.category.len() > 40 { return Err(Error::invalid("category too long")); }
         Ok(())
     }
 
@@ -626,6 +630,28 @@ impl PluginManager {
         }
     }
 
+    /// Plugins available in the configured local catalog folders (`plugins.catalog_dirs`),
+    /// annotated with install state, compatibility and whether an update is available.
+    /// Offline by design: a catalog is any folder of plugin folders.
+    pub fn catalog(&self) -> Result<Vec<CatalogEntry>> {
+        let installed: HashMap<String, String> = self.list()?.into_iter().map(|p| (p.name, p.version)).collect();
+        let mut out = vec![];
+        for dir in self.cfg.get().plugins.catalog_dirs {
+            let Ok(rd) = std::fs::read_dir(&dir) else { continue };
+            for e in rd.flatten() {
+                if !e.file_type().map(|t| t.is_dir()).unwrap_or(false) { continue; }
+                let Ok(m) = Manifest::load(&e.path()) else { continue };
+                let iv = installed.get(&m.name).cloned();
+                let update = iv.as_ref().is_some_and(|v| match (semver::Version::parse(v), semver::Version::parse(&m.version)) { (Ok(a), Ok(b)) => b > a, _ => false });
+                out.push(CatalogEntry { compatible: m.compatibility().is_ok(), compat_error: m.compatibility().err(), path: e.path().display().to_string(),
+                    installed_version: iv, update_available: update, manifest: m });
+            }
+        }
+        out.sort_by(|a, b| a.manifest.name.cmp(&b.manifest.name));
+        out.dedup_by(|a, b| a.manifest.name == b.manifest.name);
+        Ok(out)
+    }
+
     /// Forward bus events to subscribed plugins (never a plugin's own events → no echo loops).
     pub fn start_event_forwarding(self: &Arc<Self>) {
         let me = self.clone();
@@ -648,8 +674,18 @@ impl PluginManager {
     }
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct CatalogEntry {
+    pub manifest: Manifest,
+    pub path: String,
+    pub installed_version: Option<String>,
+    pub update_available: bool,
+    pub compatible: bool,
+    pub compat_error: Option<String>,
+}
+
 fn empty_manifest() -> Manifest {
-    Manifest { name: String::new(), version: "0.0.0".into(), description: String::new(), author: String::new(), forge_api: "0".into(), entry: vec![], permissions: vec![], subscribes: vec![], commands: vec![] }
+    Manifest { name: String::new(), version: "0.0.0".into(), description: String::new(), author: String::new(), category: String::new(), forge_api: "0".into(), entry: vec![], permissions: vec![], subscribes: vec![], commands: vec![] }
 }
 
 /// Read one `\n`-terminated line, failing (instead of allocating without bound) if it

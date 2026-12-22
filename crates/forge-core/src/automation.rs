@@ -64,6 +64,10 @@ pub struct WorkflowDef {
     pub timeout_secs: Option<u64>,
     #[serde(default)]
     pub on_interrupt: OnInterrupt,
+    /// Editor-only presentation data (node positions on the Automation Studio canvas).
+    /// Ignored by the engine; persisted so the visual layout survives edits.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layout: Option<Value>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -149,6 +153,7 @@ impl WorkflowDef {
             _ => {}
         }
         if self.concurrency.max == 0 || self.concurrency.max > 16 { return bad("concurrency.max must be 1..16".into()); }
+        if self.layout.as_ref().is_some_and(|l| l.to_string().len() > 64 * 1024) { return bad("layout too large".into()); }
         let mut names = std::collections::HashSet::new();
         for s in &self.steps {
             if s.name.is_empty() || !s.name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
@@ -791,7 +796,7 @@ mod tests {
         let def = WorkflowDef { name: "x".into(), description: String::new(), trigger: Trigger::Manual, conditions: vec![],
             steps: vec![Step { name: "a".into(), action: Action::Exec { program: "{{event.payload.p}}".into(), args: vec![], cwd: "/".into(), env: Default::default() },
                 retry: Default::default(), timeout_secs: None, continue_on_error: false, idempotent: false, when: None }],
-            concurrency: Default::default(), timeout_secs: None, on_interrupt: Default::default() };
+            concurrency: Default::default(), timeout_secs: None, on_interrupt: Default::default(), layout: None };
         assert!(matches!(def.validate(), Err(Error::Security(_))));
     }
     #[test]

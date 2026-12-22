@@ -42,9 +42,19 @@ impl IntoResponse for ApiError {
 }
 type R<T> = std::result::Result<Json<T>, ApiError>;
 
-const INDEX_HTML: &str = include_str!("../ui/index.html");
-const APP_JS: &str = include_str!("../ui/app.js");
-const STYLE_CSS: &str = include_str!("../ui/style.css");
+mod assets { include!(concat!(env!("OUT_DIR"), "/assets.rs")); }
+pub use assets::ASSETS;
+
+fn asset(path: &str) -> Option<&'static (&'static str, &'static str, &'static str)> { ASSETS.iter().find(|(p, _, _)| *p == path) }
+
+async fn static_asset(uri: axum::http::Uri) -> Response {
+    let path = uri.path().trim_start_matches('/');
+    let path = if path.is_empty() { "index.html" } else { path };
+    match asset(path) {
+        Some((_, body, mime)) => ([(header::CONTENT_TYPE, *mime)], *body).into_response(),
+        None => (StatusCode::NOT_FOUND, "not found").into_response(),
+    }
+}
 
 pub fn router(state: AppState) -> Router {
     let api = Router::new()
@@ -86,21 +96,23 @@ pub fn router(state: AppState) -> Router {
         .route("/config", get(get_config).put(put_config))
         .route("/config/backups", get(config_backups))
         .route("/config/restore", post(config_restore))
+        .route("/analytics/automation", get(analytics_automation))
+        .route("/analytics/projects", get(analytics_projects))
+        .route("/plugins/catalog", get(plugin_catalog))
+        .route("/diagnostics", get(diagnostics))
+        .route("/maintenance", post(maintenance))
         .route("/events", get(events))
         .route("/audit", get(audit));
     Router::new()
         .nest("/api", api)
         .route("/ws", get(ws))
-        .route("/", get(|| async { html(INDEX_HTML) }))
-        .route("/app.js", get(|| async { ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], APP_JS) }))
-        .route("/style.css", get(|| async { ([(header::CONTENT_TYPE, "text/css; charset=utf-8")], STYLE_CSS) }))
         .route("/auth", get(auth))
+        .fallback(get(static_asset))
         .layer(middleware::from_fn_with_state(state.clone(), guard))
         .layer(DefaultBodyLimit::max(1024 * 1024))
         .with_state(state)
 }
 
-fn html(s: &'static str) -> Response { ([(header::CONTENT_TYPE, "text/html; charset=utf-8")], s).into_response() }
 
 fn token_from(headers: &HeaderMap) -> Option<String> {
     if let Some(v) = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()) {
@@ -263,6 +275,21 @@ async fn put_config(State(st): State<AppState>, Json(c): Json<Config>) -> R<Conf
 async fn config_backups(State(st): State<AppState>) -> R<Vec<String>> { Ok(Json(st.core.config.list_backups())) }
 #[derive(Deserialize)] struct RestoreBody { name: String }
 async fn config_restore(State(st): State<AppState>, Json(b): Json<RestoreBody>) -> R<Config> { Ok(Json(st.core.config.restore_backup(&b.name)?)) }
+#[derive(Deserialize)] struct DaysQ { #[serde(default = "d14")] days: i64 }
+fn d14() -> i64 { 14 }
+async fn analytics_automation(State(st): State<AppState>, Query(q): Query<DaysQ>) -> R<forge_core::analytics::AutomationAnalytics> {
+    let days = q.days.clamp(1, 365);
+    Ok(Json(blocking(move || forge_core::analytics::automation(&st.core.db, days)).await?))
+}
+async fn analytics_projects(State(st): State<AppState>, Query(q): Query<DaysQ>) -> R<forge_core::analytics::ProjectAnalytics> {
+    let days = q.days.clamp(7, 366);
+    Ok(Json(blocking(move || forge_core::analytics::projects(&st.core.db, days)).await?))
+}
+async fn plugin_catalog(State(st): State<AppState>) -> R<Vec<forge_core::plugins::CatalogEntry>> { Ok(Json(blocking(move || st.core.plugins.catalog()).await?)) }
+async fn diagnostics(State(st): State<AppState>) -> R<Value> { Ok(Json(blocking(move || st.core.diagnostics()).await?)) }
+#[derive(Deserialize)] struct MaintBody { action: String }
+async fn maintenance(State(st): State<AppState>, Json(b): Json<MaintBody>) -> R<Value> { Ok(Json(json!({"message": st.core.maintenance(&b.action).await?}))) }
+
 async fn events(State(st): State<AppState>, Query(q): Query<Limit>) -> R<Vec<Value>> { Ok(Json(st.core.recent_events(q.limit.clamp(1, 1000), q.prefix.as_deref())?)) }
 async fn audit(State(st): State<AppState>, Query(q): Query<Limit>) -> R<Vec<Value>> { Ok(Json(st.core.audit_log(q.limit.clamp(1, 1000))?)) }
 

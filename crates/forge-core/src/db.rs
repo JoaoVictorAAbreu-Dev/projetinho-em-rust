@@ -25,6 +25,7 @@ pub struct Migration { pub version: i64, pub name: &'static str, pub sql: &'stat
 pub const MIGRATIONS: &[Migration] = &[
     Migration { version: 1, name: "init", sql: include_str!("migrations/0001_init.sql") },
     Migration { version: 2, name: "audit_kv", sql: include_str!("migrations/0002_audit_kv.sql") },
+    Migration { version: 3, name: "disk_io", sql: include_str!("migrations/0003_disk_io.sql") },
 ];
 
 #[derive(Clone)]

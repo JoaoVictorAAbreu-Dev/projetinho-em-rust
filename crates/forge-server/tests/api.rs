@@ -88,3 +88,85 @@ async fn invalid_config_update_is_rejected_and_previous_kept() {
     assert_eq!(r.status(), StatusCode::BAD_REQUEST);
     assert_eq!(core.config.get().monitor.sample_interval_ms, 2000);
 }
+
+async fn get_json(app: &axum::Router, tok: &str, uri: &str) -> (StatusCode, serde_json::Value) {
+    let r = app.clone().oneshot(req("GET", uri, H, Some(tok), None, None)).await.unwrap();
+    let s = r.status();
+    let b = axum::body::to_bytes(r.into_body(), 1 << 22).await.unwrap();
+    (s, serde_json::from_slice(&b).unwrap_or(serde_json::Value::Null))
+}
+
+#[tokio::test]
+async fn analytics_reflect_recorded_runs() {
+    let (_t, st) = setup().await;
+    let tok = st.token.to_string();
+    let core = st.core.clone();
+    let app = forge_server::router(st);
+    let ok = core.engine.create(serde_json::from_value(serde_json::json!({"name": "ok", "trigger": {"type": "manual"}, "steps": [{"name": "a", "action": {"type": "notify", "title": "x"}}]})).unwrap()).unwrap();
+    let bad = core.engine.create(serde_json::from_value(serde_json::json!({"name": "bad", "trigger": {"type": "manual"}, "steps": [{"name": "a", "action": {"type": "fail", "message": "boom"}}]})).unwrap()).unwrap();
+    let mut ids = vec![];
+    for _ in 0..3 { ids.push(core.engine.trigger_manual(&ok.id, serde_json::Value::Null).await.unwrap()); tokio::time::sleep(std::time::Duration::from_millis(30)).await; }
+    ids.push(core.engine.trigger_manual(&bad.id, serde_json::Value::Null).await.unwrap());
+    for _ in 0..200 {
+        if ids.iter().all(|i| !["queued", "running"].contains(&core.engine.get_run(i).unwrap().status.as_str())) { break; }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    let (s, a) = get_json(&app, &tok, "/api/analytics/automation?days=7").await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!((a["total"].as_i64(), a["succeeded"].as_i64(), a["failed"].as_i64()), (Some(4), Some(3), Some(1)), "{a}");
+    assert_eq!(a["per_day"].as_array().unwrap().len(), 7);
+    let today = a["per_day"].as_array().unwrap().last().unwrap();
+    assert_eq!((today["succeeded"].as_i64(), today["failed"].as_i64()), (Some(3), Some(1)));
+    assert_eq!(a["per_workflow"][0]["name"], "ok", "sorted by run count");
+    assert!(a["top_errors"][0][0].as_str().unwrap().contains("boom"));
+    let (s, p) = get_json(&app, &tok, "/api/analytics/projects?days=30").await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(p["commits_per_day"].as_array().unwrap().len(), 30);
+}
+
+#[tokio::test]
+async fn diagnostics_maintenance_and_assets() {
+    let (_t, st) = setup().await;
+    let tok = st.token.to_string();
+    let app = forge_server::router(st);
+    let (s, d) = get_json(&app, &tok, "/api/diagnostics").await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(d["db"]["quick_check"], "ok");
+    assert_eq!(d["db"]["schema_version"], 3);
+    let r = app.clone().oneshot(req("POST", "/api/maintenance", H, Some(&tok), None, Some(r#"{"action":"drop_everything"}"#.into()))).await.unwrap();
+    assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+    let r = app.clone().oneshot(req("POST", "/api/maintenance", H, Some(&tok), None, Some(r#"{"action":"vacuum"}"#.into()))).await.unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    // Every embedded asset is served with a proper type; unknown paths are 404, not index.html.
+    for (path, _, mime) in forge_server::ASSETS {
+        let r = app.clone().oneshot(req("GET", &format!("/{path}"), H, None, None, None)).await.unwrap();
+        assert_eq!(r.status(), StatusCode::OK, "{path}");
+        assert_eq!(r.headers().get("content-type").unwrap(), mime);
+    }
+    let r = app.clone().oneshot(req("GET", "/../Cargo.toml", H, None, None, None)).await.unwrap();
+    assert_eq!(r.status(), StatusCode::NOT_FOUND);
+    assert!(forge_server::ASSETS.iter().any(|(p, _, _)| *p == "index.html"));
+}
+
+#[tokio::test]
+async fn plugin_catalog_reports_install_state_and_updates() {
+    let (t, st) = setup().await;
+    let tok = st.token.to_string();
+    let core = st.core.clone();
+    let cat = t.path().join("catalog");
+    let mk = |dir: &std::path::Path, ver: &str| {
+        std::fs::create_dir_all(dir).unwrap();
+        std::fs::write(dir.join("forge-plugin.toml"), format!("name = \"demo\"\nversion = \"{ver}\"\ncategory = \"analysis\"\nforge_api = \"^1.0\"\nentry = [\"python3\", \"main.py\"]\n")).unwrap();
+        std::fs::write(dir.join("main.py"), "").unwrap();
+    };
+    mk(&cat.join("demo"), "1.0.0");
+    core.config.update(|c| c.plugins.catalog_dirs = vec![cat.clone()]).unwrap();
+    let app = forge_server::router(st);
+    let (_, c) = get_json(&app, &tok, "/api/plugins/catalog").await;
+    assert_eq!(c[0]["manifest"]["category"], "analysis");
+    assert!(c[0]["installed_version"].is_null());
+    core.plugins.install_from_dir(&cat.join("demo")).await.unwrap();
+    mk(&cat.join("demo"), "1.2.0");
+    let (_, c) = get_json(&app, &tok, "/api/plugins/catalog").await;
+    assert_eq!((c[0]["installed_version"].as_str(), c[0]["update_available"].as_bool()), (Some("1.0.0"), Some(true)));
+}
