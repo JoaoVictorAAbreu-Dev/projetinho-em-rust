@@ -69,7 +69,10 @@ export default function system(root, ctx) {
       ioC.update({ series: [{ name: 'Read', color: 'var(--c3)', area: true, points: P(s => s.disk_read) }, { name: 'Write', color: 'var(--c5)', points: P(s => s.disk_write) }] });
       netC.update({ series: [{ name: 'Download', color: 'var(--c2)', area: true, points: P(s => s.net_rx) }, { name: 'Upload', color: 'var(--c6)', points: P(s => s.net_tx) }] });
       const last = ss[ss.length - 1];
-      replace(cores, (last?.per_core || []).map((/** @type {number} */ v, /** @type {number} */ i) => h('div', { class: 'core', title: `Core ${i}: ${v.toFixed(0)}%` }, h('i', { style: { height: `${v}%` } }))));
+      const pc = last?.per_core || [];
+      cores.setAttribute('aria-label', `Per-core utilization: ${pc.map((/** @type {number} */ v, /** @type {number} */ i) => `core ${i} ${v.toFixed(0)}%`).join(', ')}`);
+      replace(cores, pc.map((/** @type {number} */ v, /** @type {number} */ i) => { const tone = loadTone(v, 80, 95); return h('div', { class: 'core-cell', title: `Core ${i}: ${v.toFixed(0)}%` },
+        h('div', { class: ['core', tone !== 'ok' && tone].filter(Boolean).join(' ') }, h('i', { style: { height: `${Math.min(100, v)}%` } })), h('span', null, `${i} · ${v.toFixed(0)}%`)); }));
       status.textContent = ss.length ? `${ss.length} live samples · every ${ss.length > 1 ? Math.round((ss[ss.length - 1].ts - ss[ss.length - 2].ts) / 1000) : 2}s` : 'Waiting for the first samples…';
       return;
     }
