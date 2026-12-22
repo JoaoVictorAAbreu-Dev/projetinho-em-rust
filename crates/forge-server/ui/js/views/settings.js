@@ -202,6 +202,7 @@ function shortcuts(_ctx, c) {
     const tbody = h('div', { class: 'list', style: { border: '1px solid var(--line)', borderRadius: 'var(--r-md)' } });
     const draw = () => {
       const conflicts = keys.conflicts(d.ui.shortcuts);
+      conflictBox.hidden = !conflicts.length; // an empty box would still take a flex gap
       replace(conflictBox, conflicts.length ? Banner({ tone: 'warn', title: 'Conflicting shortcuts', body: conflicts.map(g => g.map(a => /** @type {any} */ (ACTION_LABELS)[a] || a).join(' and ')).join('; ') }) : null);
       replace(tbody, Object.keys(d.ui.shortcuts).sort((a, b) => (/** @type {any} */ (ACTION_LABELS)[a] || a).localeCompare(/** @type {any} */ (ACTION_LABELS)[b] || b)).map(action => {
         const spec = d.ui.shortcuts[action];
