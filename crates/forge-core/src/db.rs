@@ -26,7 +26,11 @@ pub const MIGRATIONS: &[Migration] = &[
     Migration { version: 1, name: "init", sql: include_str!("migrations/0001_init.sql") },
     Migration { version: 2, name: "audit_kv", sql: include_str!("migrations/0002_audit_kv.sql") },
     Migration { version: 3, name: "disk_io", sql: include_str!("migrations/0003_disk_io.sql") },
+    Migration { version: 4, name: "ui_state", sql: include_str!("migrations/0004_ui_state.sql") },
 ];
+
+/// Largest accepted UI state value (serialized JSON).
+pub const UI_STATE_MAX_BYTES: usize = 4096;
 
 #[derive(Clone)]
 pub struct Db { conn: Arc<Mutex<Connection>>, readers: Option<Arc<ReaderPool>> }
@@ -167,6 +171,30 @@ impl Db {
 
     pub fn integrity_check(&self) -> Result<String> {
         self.with(|c| Ok(c.query_row("PRAGMA integrity_check", [], |r| r.get(0))?))
+    }
+
+    /// All persisted interface state as a JSON object.
+    pub fn ui_state(&self) -> Result<serde_json::Map<String, serde_json::Value>> {
+        self.read(|c| {
+            let mut st = c.prepare("SELECT key, value FROM ui_state")?;
+            let rows = st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+            let mut out = serde_json::Map::new();
+            for row in rows { let (k, v) = row?; if let Ok(v) = serde_json::from_str(&v) { out.insert(k, v); } }
+            Ok(out)
+        })
+    }
+
+    /// Store one interface state value. Keys are short identifiers; values are bounded.
+    pub fn set_ui_state(&self, key: &str, value: &serde_json::Value) -> Result<()> {
+        let valid_key = !key.is_empty() && key.len() <= 64 && key.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b));
+        if !valid_key { return Err(Error::invalid("ui state key must be 1-64 characters of [A-Za-z0-9._-]")); }
+        let v = value.to_string();
+        if v.len() > UI_STATE_MAX_BYTES { return Err(Error::invalid(format!("ui state value exceeds {UI_STATE_MAX_BYTES} bytes"))); }
+        self.with(|c| {
+            c.execute("INSERT INTO ui_state(key,value,updated_at) VALUES (?1,?2,?3) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at",
+                rusqlite::params![key, v, crate::util::now_ms()])?;
+            Ok(())
+        })
     }
 
     /// Record a security-relevant action. Never fails the caller: audit failures are logged.

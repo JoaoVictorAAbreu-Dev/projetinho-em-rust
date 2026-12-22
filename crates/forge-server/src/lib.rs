@@ -103,7 +103,9 @@ pub fn router(state: AppState) -> Router {
         .route("/workspaces", post(add_workspace).delete(remove_workspace))
         .route("/maintenance", post(maintenance))
         .route("/events", get(events))
-        .route("/audit", get(audit));
+        .route("/audit", get(audit))
+        .route("/ui-state", get(ui_state))
+        .route("/ui-state/{key}", put(set_ui_state));
     Router::new()
         .nest("/api", api)
         .route("/ws", get(ws))
@@ -260,6 +262,12 @@ async fn plugin_uninstall(State(st): State<AppState>, Path(n): Path<String>) -> 
 #[derive(Deserialize)] struct InvokeBody { command: String, #[serde(default)] params: Value }
 async fn plugin_invoke(State(st): State<AppState>, Path(n): Path<String>, Json(b): Json<InvokeBody>) -> R<Value> { Ok(Json(st.core.plugins.invoke(&n, &b.command, b.params).await?)) }
 async fn plugin_logs(State(st): State<AppState>, Path(n): Path<String>) -> R<Vec<String>> { Ok(Json(st.core.plugins.logs(&n))) }
+
+async fn ui_state(State(st): State<AppState>) -> R<Value> { Ok(Json(Value::Object(st.core.db.ui_state()?))) }
+async fn set_ui_state(State(st): State<AppState>, Path(key): Path<String>, Json(v): Json<Value>) -> R<Value> {
+    st.core.db.set_ui_state(&key, &v)?;
+    Ok(Json(json!({"ok": true})))
+}
 
 async fn get_config(State(st): State<AppState>) -> R<Value> {
     Ok(Json(json!({"config": st.core.config.get(), "report": *st.core.config.report.read().unwrap(), "path": st.core.config.path()})))

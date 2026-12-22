@@ -11,7 +11,7 @@ import { percent, pct, shortPath } from './core/format.js';
 import { IconButton, Kbd, EmptyState, Button } from './ui/components.js';
 import { menu, toast, modalOpen, tooltip, confirm } from './ui/overlay.js';
 import { openPalette, paletteOpen } from './ui/palette.js';
-import { R, res, store, cfg, workspace, notes, toNote, toastEnabled, wireLive, visibleProjects } from './state.js';
+import { R, res, store, cfg, workspace, notes, toNote, toastEnabled, wireLive, visibleProjects, uiState } from './state.js';
 import { go, scanWorkspace, addWorkspaceDialog, toggleTheme, toggleSidebar, openNotifications, applyTheme, applyDensity, runTask, runWorkflow } from './actions.js';
 
 import dashboard from './views/dashboard.js';
@@ -162,6 +162,7 @@ function mountView() {
     root.append(EmptyState({ icon: 'alertCircle', title: 'This page does not exist', message: `No view matches “${route.path}”.`, actions: [Button({ label: 'Go to overview', onClick: () => go('overview') })] }));
     return;
   }
+  uiState.set('route', location.hash); // reopened on the next launch (see boot)
   // Error boundary: a failing view never takes the shell down.
   try { view(root, ctx); }
   catch (e) {
@@ -238,7 +239,7 @@ async function boot() {
     replace(document.body, h('div', { style: { display: 'grid', placeItems: 'center', height: '100vh', padding: '24px' } },
       EmptyState({ icon: 'lock', title: 'Not authenticated', message: 'FORGE protects its local API with a per-launch token. Open the authenticated URL printed by `forge serve`, or launch the desktop app.' })));
   });
-  try { await R.config(); }
+  try { await Promise.all([R.config(), uiState.load()]); }
   catch (e) {
     replace(document.body, h('div', { style: { display: 'grid', placeItems: 'center', height: '100vh' } }, EmptyState({ error: true, title: 'Cannot reach FORGE core', message: /** @type {Error} */ (e).message, actions: [Button({ label: 'Retry', icon: 'refresh', onClick: () => location.reload() })] })));
     return;
@@ -264,7 +265,13 @@ async function boot() {
   window.addEventListener('error', (e) => toast({ title: 'Unexpected error', message: e.message, kind: 'err' }));
   window.addEventListener('unhandledrejection', (e) => { if (e.reason?.name !== 'AbortError' && !e.reason?.status) toast({ title: 'Unexpected error', message: String(e.reason?.message || e.reason), kind: 'err' }); });
   installShortcuts();
-  if (!location.hash) navigate('overview', { replace: true }); else mountView();
+  if (!location.hash) {
+    // Persistent navigation: reopen the last screen, if it still resolves to a view.
+    const last = String(uiState.get('route', ''));
+    const seg = last.replace(/^#\/?/, '').split('?')[0].split('/').filter(Boolean);
+    if (last.startsWith('#/') && resolve(seg).view) { history.replaceState(null, '', last); mountView(); }
+    else navigate('overview', { replace: true });
+  } else mountView();
 }
 
 boot();

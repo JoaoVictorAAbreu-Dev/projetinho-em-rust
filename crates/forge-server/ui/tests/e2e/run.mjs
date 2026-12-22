@@ -126,6 +126,14 @@ for (const r of routes) {
   });
 }
 
+await check('relaunching without a route reopens the last screen', async () => {
+  await go('system?range=1h'); await sleep(800);
+  if ((await apiCall('/ui-state')).route !== '#/system?range=1h') throw new Error('last route not persisted by the core');
+  // A relaunch binds a new port, i.e. a new origin with empty browser storage: only core state survives.
+  await evaluate(`localStorage.clear(); return true`);
+  await cdp('Page.navigate', { url: `${base}/` });
+  await waitFor(`location.hash === '#/system?range=1h' && document.querySelector('.sidebar a[aria-current=page]')?.textContent.includes('System')`, 10000);
+});
 await check('every button and link has an accessible name', async () => {
   for (const r of ['overview', 'projects', 'commands', 'automations/new', 'system', 'plugins', 'settings/shortcuts']) {
     await go(r); await sleep(300);

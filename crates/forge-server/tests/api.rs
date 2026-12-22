@@ -132,7 +132,7 @@ async fn diagnostics_maintenance_and_assets() {
     let (s, d) = get_json(&app, &tok, "/api/diagnostics").await;
     assert_eq!(s, StatusCode::OK);
     assert_eq!(d["db"]["quick_check"], "ok");
-    assert_eq!(d["db"]["schema_version"], 3);
+    assert_eq!(d["db"]["schema_version"], 4);
     let r = app.clone().oneshot(req("POST", "/api/maintenance", H, Some(&tok), None, Some(r#"{"action":"drop_everything"}"#.into()))).await.unwrap();
     assert_eq!(r.status(), StatusCode::BAD_REQUEST);
     let r = app.clone().oneshot(req("POST", "/api/maintenance", H, Some(&tok), None, Some(r#"{"action":"vacuum"}"#.into()))).await.unwrap();
@@ -188,4 +188,23 @@ async fn plugin_catalog_reports_install_state_and_updates() {
     mk(&cat.join("demo"), "1.2.0");
     let (_, c) = get_json(&app, &tok, "/api/plugins/catalog").await;
     assert_eq!((c[0]["installed_version"].as_str(), c[0]["update_available"].as_bool()), (Some("1.0.0"), Some(true)));
+}
+
+#[tokio::test]
+async fn ui_state_persists_and_rejects_bad_input() {
+    let (_t, st) = setup().await;
+    let tok = st.token.to_string();
+    let db = st.core.db.clone();
+    let app = forge_server::router(st);
+    let put = |key: &str, body: &str| req("PUT", &format!("/api/ui-state/{key}"), H, Some(&tok), None, Some(body.to_string()));
+    assert_eq!(app.clone().oneshot(put("route", r##""#/system?range=1h""##)).await.unwrap().status(), StatusCode::OK);
+    assert_eq!(app.clone().oneshot(put("sidebar", "true")).await.unwrap().status(), StatusCode::OK);
+    assert_eq!(app.clone().oneshot(put("route", r##""#/projects""##)).await.unwrap().status(), StatusCode::OK, "upsert");
+    let (s, v) = get_json(&app, &tok, "/api/ui-state").await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(v, serde_json::json!({ "route": "#/projects", "sidebar": true }));
+    assert_eq!(app.clone().oneshot(put("bad%20key!", "1")).await.unwrap().status(), StatusCode::BAD_REQUEST);
+    let big = format!("\"{}\"", "x".repeat(forge_core::db::UI_STATE_MAX_BYTES));
+    assert_eq!(app.clone().oneshot(put("big", &big)).await.unwrap().status(), StatusCode::BAD_REQUEST);
+    assert_eq!(db.ui_state().unwrap().len(), 2, "rejected writes stored nothing");
 }

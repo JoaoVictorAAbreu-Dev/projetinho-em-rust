@@ -39,11 +39,30 @@ export async function saveConfig(mutate) {
   return saved;
 }
 
+// ------------------------------------------------------------------ persistent UI state
+/** Interface state kept by the core (`/api/ui-state`). Browser storage alone does not
+ * survive a relaunch: the local server binds a new port each time, and storage is
+ * per-origin. Writes go to both (local for instant reloads), the core write debounced. */
+const uiCache = /** @type {Record<string, any>} */ ({});
+const uiTimers = /** @type {Record<string, number>} */ ({});
+export const uiState = {
+  async load() { try { Object.assign(uiCache, await api('/ui-state')); } catch { /* older core or offline: fall back to local */ } },
+  /** @param {string} k @param {any} d */ get: (k, d) => (k in uiCache ? uiCache[k] : local.get(k, d)),
+  /** @param {string} k @param {any} v */
+  set(k, v) {
+    local.set(k, v);
+    if (JSON.stringify(uiCache[k]) === JSON.stringify(v)) return;
+    uiCache[k] = v;
+    clearTimeout(uiTimers[k]);
+    uiTimers[k] = window.setTimeout(() => put(`/ui-state/${encodeURIComponent(k)}`, v).catch(() => {}), 400);
+  },
+};
+
 // ------------------------------------------------------------------ workspaces
 /** Workspace = a configured root folder. Selection is a per-device preference. */
 export const workspace = {
-  /** @returns {string} '' = all */ get: () => store.get('workspace') ?? local.get('workspace', ''),
-  /** @param {string} root */ set(root) { local.set('workspace', root); store.set('workspace', root); },
+  /** @returns {string} '' = all */ get: () => store.get('workspace') ?? uiState.get('workspace', ''),
+  /** @param {string} root */ set(root) { uiState.set('workspace', root); store.set('workspace', root); },
   /** @returns {string[]} */ roots: () => cfg()?.workspace?.roots || [],
   /** @param {string} p */ contains(p) { const w = workspace.get(); return !w || p === w || p.startsWith(w.endsWith('/') ? w : w + '/'); },
   /** @param {string} path */ async add(path) { const r = await post('/workspaces', { path }); await refresh('config'); return /** @type {any} */ (r).path; },
