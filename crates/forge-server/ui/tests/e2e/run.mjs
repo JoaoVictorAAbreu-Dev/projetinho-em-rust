@@ -237,10 +237,10 @@ await check('layout adapts to a narrow window without overflow', async () => {
     const o = await evaluate(`return document.documentElement.scrollWidth - document.documentElement.clientWidth`);
     if (o > 2) throw new Error(`${r}: page overflows by ${o}px`);
   }
-  await shot('narrow-projects', 860, 800);
+  await go('projects'); await sleep(500); await shot('narrow-projects', 860, 800);
   await cdp('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
 });
-if (SHOTS) for (const [r, n] of [['overview', 'overview'], ['projects', 'projects'], ['projects?tab=insights', 'project-insights'], ['automations?tab=analytics', 'automation-analytics'], ['plugins', 'plugins'], ['settings/shortcuts', 'settings-shortcuts']]) { await go(r); await sleep(1500); await shot(n); }
+if (SHOTS) for (const [r, n] of [['overview', 'overview'], ['projects', 'projects'], ['projects?tab=insights', 'project-insights'], ['automations?tab=analytics', 'automation-analytics'], ['plugins', 'plugins'], ['settings/shortcuts', 'settings-shortcuts'], ['automations/new?template=nightly-tests', 'studio-branch'], ['system', 'system-full']]) { await go(r); await sleep(1500); await shot(n); }
 
 // ------------------------------------------------------------------ report
 sock.close(); chrome.kill('SIGKILL'); daemon.kill('SIGINT');

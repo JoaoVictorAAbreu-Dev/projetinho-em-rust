@@ -76,7 +76,8 @@ function start(root, ctx, wf) {
 
   // Unsaved draft from a previous session → offer recovery.
   const draft = local.get(draftKey, null);
-  if (draft && draft.at && (!wf || draft.at > (wf.updated_at || 0))) {
+  // Offer recovery for blank or existing workflows; a template is an explicit fresh start.
+  if (draft && draft.at && !tpl && (!wf || draft.at > (wf.updated_at || 0))) {
     replace(draftBanner, Banner({ tone: 'info', icon: 'retry', title: 'Unsaved draft found', body: `You have changes from ${ago(draft.at)} that were never saved.`,
       actions: [Button({ label: 'Restore draft', size: 'sm', variant: 'primary', onClick: () => { st.meta = draft.meta; st.graph = draft.graph; st.dirty = true; dirtyBadge.textContent = 'Unsaved changes'; replace(draftBanner); drawAll(); validate(); } }),
         Button({ label: 'Discard', size: 'sm', variant: 'ghost', onClick: () => { local.set(draftKey, null); replace(draftBanner); } })] }));
@@ -120,7 +121,9 @@ function start(root, ctx, wf) {
   };
   const fit = () => {
     const ns = st.graph.nodes; if (!ns.length) return;
-    const minX = Math.min(...ns.map(n => n.x)), minY = Math.min(...ns.map(n => n.y)), maxX = Math.max(...ns.map(n => n.x + NODE_W)), maxY = Math.max(...ns.map(n => n.y + NODE_H));
+    // Include room for conditional skip paths (below nodes, and past the last node to "end").
+    const branch = ns.some(n => n.kind === 'step' && n.data.when?.path) ? 1 : 0;
+    const minX = Math.min(...ns.map(n => n.x)), minY = Math.min(...ns.map(n => n.y)), maxX = Math.max(...ns.map(n => n.x + NODE_W)) + branch * 90, maxY = Math.max(...ns.map(n => n.y + (nodeEls.get(n.id)?.offsetHeight || NODE_H))) + branch * 60;
     const W = canvas.clientWidth || 800, H = canvas.clientHeight || 400;
     const z = Math.min(1.2, Math.max(0.35, Math.min((W - 80) / (maxX - minX), (H - 80) / (maxY - minY + 40))));
     st.view = { z, x: (W - (maxX - minX) * z) / 2 - minX * z, y: (H - (maxY - minY) * z) / 2 - minY * z }; applyView();
@@ -217,12 +220,15 @@ function start(root, ctx, wf) {
       // Conditional branch: a step with `when` is skipped when false → draw the skip path around it.
       if (b.kind === 'step' && b.data.when?.path) {
         const next = byId.get(st.graph.edges.find(x => x.from === b.id)?.to || '');
-        if (next) {
-          const q1 = { x: a.x + NODE_W, y: a.y + NODE_H / 2 + 8 }, q2 = { x: next.x - 2, y: next.y + NODE_H / 2 + 8 };
-          const lowY = Math.max(a.y, b.y, next.y) + NODE_H + 46;
-          edgesSvg.append(s('path', { class: 'edge skip', d: `M${q1.x},${q1.y} C${q1.x + 50},${lowY} ${q2.x - 50},${lowY} ${q2.x},${q2.y}`, 'marker-end': 'url(#arrow)' }),
-            s('text', { class: 'edge-label', x: (q1.x + q2.x) / 2, y: lowY - 10, 'text-anchor': 'middle' }, `else: skip “${b.data.name}”`));
-        }
+        // Skip path goes to the following step, or past the node to the end of the workflow.
+        const q1 = { x: a.x + NODE_W, y: a.y + NODE_H / 2 + 8 };
+        const q2 = next ? { x: next.x - 2, y: next.y + NODE_H / 2 + 8 } : { x: b.x + NODE_W + 56, y: b.y + NODE_H / 2 + 8 };
+        // Route below the rendered node height (badges make nodes taller than NODE_H).
+        const tallest = Math.max(...[a, b, next].filter(Boolean).map(n => (nodeEls.get(/** @type {any} */ (n).id)?.offsetHeight || NODE_H) + /** @type {any} */ (n).y));
+        const lowY = tallest + 40;
+        edgesSvg.append(s('path', { class: 'edge skip', d: `M${q1.x},${q1.y} C${q1.x + 50},${lowY} ${q2.x - 50},${lowY} ${q2.x},${q2.y}`, 'marker-end': next ? 'url(#arrow)' : null }),
+          s('text', { class: 'edge-label', x: (q1.x + q2.x) / 2, y: lowY - 10, 'text-anchor': 'middle' }, `else: skip “${b.data.name}”`));
+        if (!next) edgesSvg.append(s('circle', { cx: q2.x, cy: q2.y, r: 5, class: 'edge-end' }), s('text', { class: 'edge-label', x: q2.x + 10, y: q2.y + 4 }, 'end'));
       }
     }
   }
