@@ -1,0 +1,5 @@
+name = "incompatible"
+version = "1.0.0"
+forge_api = "^2.0"
+entry = ["python3", "main.py"]
+permissions = []

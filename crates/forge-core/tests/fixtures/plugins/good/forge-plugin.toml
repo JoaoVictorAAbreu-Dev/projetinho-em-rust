@@ -1,0 +1,18 @@
+name = "good"
+version = "1.0.0"
+forge_api = "^1.0"
+entry = ["python3", "main.py"]
+permissions = ["projects:read", "notify", "storage", "events:emit", "events:subscribe"]
+subscribes = ["test.*"]
+[[commands]]
+id = "projects"
+title = "projects"
+[[commands]]
+id = "store"
+title = "store"
+[[commands]]
+id = "emit"
+title = "emit"
+[[commands]]
+id = "seen"
+title = "seen"

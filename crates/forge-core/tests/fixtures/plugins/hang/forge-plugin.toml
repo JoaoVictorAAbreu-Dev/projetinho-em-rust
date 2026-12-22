@@ -1,0 +1,8 @@
+name = "hang"
+version = "1.0.0"
+forge_api = "^1.0"
+entry = ["python3", "main.py"]
+permissions = []
+[[commands]]
+id = "wait"
+title = "wait"

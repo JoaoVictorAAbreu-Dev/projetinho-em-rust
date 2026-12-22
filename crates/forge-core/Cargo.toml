@@ -1,0 +1,37 @@
+[package]
+name = "forge-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+chrono = "0.4.46"
+cron = "0.17.0"
+hex = "0.4.3"
+ignore = "0.4.35"
+libc = "0.2.192"
+regex = "1.13.2"
+rusqlite = { version = "0.44.0", features = ["bundled"] }
+semver = "1.0.28"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sha2 = "0.11.3"
+sysinfo = "0.40.5"
+thiserror = "2.0.21"
+tokio = { version = "1.55.0", features = ["full"] }
+tokio-util = { version = "0.7.20", features = ["rt"] }
+toml = "1.2.3"
+tracing = "0.1.45"
+uuid = { version = "1.29.3", features = ["v4"] }
+
+[dev-dependencies]
+rusqlite = { version = "0.44.0", features = ["bundled"] }
+serde_json = "1.0.157"
+tempfile = "3.27.0"
+tokio = { version = "1.55.0", features = ["full", "test-util"] }
+toml = "1.2.3"
+
+[[bench]]
+name = "core"
+harness = false

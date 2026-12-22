@@ -1,0 +1,11 @@
+name = "crasher"
+version = "1.0.0"
+forge_api = "^1.0"
+entry = ["python3", "main.py"]
+permissions = []
+[[commands]]
+id = "crash"
+title = "crash"
+[[commands]]
+id = "ping"
+title = "ping"

@@ -1,0 +1,12 @@
+name = "event-stats"
+version = "1.0.0"
+description = "Tracks task and workflow outcomes from the event stream and emits a summary event."
+author = "FORGE examples"
+forge_api = "^1.0"
+entry = ["python3", "main.py"]
+permissions = ["events:subscribe", "events:emit"]
+subscribes = ["task.finished", "automation.run.finished"]
+
+[[commands]]
+id = "stats"
+title = "Show outcome statistics"

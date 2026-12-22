@@ -1,0 +1,16 @@
+name = "todo-scanner"
+version = "1.0.0"
+description = "Counts TODO / FIXME / HACK markers across your projects (read-only)."
+author = "FORGE examples"
+forge_api = "^1.0"
+entry = ["python3", "main.py"]
+permissions = ["projects:read", "fs:projects", "notify", "storage"]
+
+[[commands]]
+id = "scan"
+title = "Scan projects for TODO markers"
+description = "Walks project source files (read-only) and ranks projects by open markers"
+
+[[commands]]
+id = "last"
+title = "Show last TODO scan"

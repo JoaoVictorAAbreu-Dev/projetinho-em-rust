@@ -1,0 +1,16 @@
+[package]
+name = "forge-desktop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow = "1.0.105"
+forge-core = { version = "0.1.0", path = "../forge-core" }
+forge-server = { version = "0.1.0", path = "../forge-server" }
+tao = "0.38.0"
+tokio = { version = "1.55.0", features = ["full"] }
+tracing = "0.1.45"
+tracing-subscriber = { version = "0.3.24", features = ["env-filter"] }
+wry = "0.58.2"
