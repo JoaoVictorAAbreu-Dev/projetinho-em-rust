@@ -1,0 +1,11 @@
+{
+  "name": "forge-ui",
+  "private": true,
+  "type": "module",
+  "description": "FORGE frontend (no build step; served directly by forge-server). Dev-only scripts below.",
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "typecheck": "npx -y -p typescript@5.6.3 tsc -p jsconfig.json",
+    "e2e": "node tests/e2e/run.mjs"
+  }
+}

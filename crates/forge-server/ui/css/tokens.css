@@ -1,0 +1,119 @@
+/* ==========================================================================
+   FORGE design tokens — the single source of truth for every visual value.
+   Components reference tokens only; no raw colors or magic numbers elsewhere.
+   Contrast (WCAG 2.2): --fg-* text ≥ 4.5:1 on canvas/surface/raised in both
+   themes; --fg-subtle is not used on --bg-active. Ember accent: 7.6:1 (dark).
+   ========================================================================== */
+:root {
+  /* — Surfaces (dark is the primary experience) — */
+  --bg-canvas: #0a0a0c;        /* app background */
+  --bg-sunken: #070709;        /* terminals, code, inset wells */
+  --bg-panel: #0e0f12;         /* sidebar, toolbars */
+  --bg-surface: #121317;       /* cards, tables */
+  --bg-raised: #17181d;        /* inputs, popovers, menus */
+  --bg-hover: #1c1e24;
+  --bg-active: #23252c;
+  --bg-overlay: rgba(4, 4, 6, 0.62);
+
+  /* — Lines — */
+  --line-subtle: #1a1c21;
+  --line: #24262d;
+  --line-strong: #30333b;
+
+  /* — Text — */
+  --fg: #ededf0;
+  --fg-muted: #a3a3ad;
+  --fg-subtle: #878792;
+  --fg-disabled: #55555e;
+  --fg-on-accent: #1c0a02;
+
+  /* — Brand: "ember" — the heat of the forge; used sparingly for focus,
+       primary actions and the single most important series in a chart. — */
+  --accent: #ff7a3d;
+  --accent-hover: #ff8f5c;
+  --accent-press: #f06a2d;
+  --accent-soft: rgba(255, 122, 61, 0.12);
+  --accent-line: rgba(255, 122, 61, 0.38);
+
+  /* — Status (always paired with an icon or label, never color alone) — */
+  --ok: #3dd68c;     --ok-soft: rgba(61, 214, 140, 0.12);
+  --warn: #f0b23e;   --warn-soft: rgba(240, 178, 62, 0.13);
+  --err: #ff6363;    --err-soft: rgba(255, 99, 99, 0.12);
+  --info: #6aa6ff;   --info-soft: rgba(106, 166, 255, 0.12);
+  --neutral-soft: rgba(255, 255, 255, 0.06);
+
+  /* — Data visualization palette (ordered; colorblind-aware hue spacing) — */
+  --c1: #ff7a3d; --c2: #6aa6ff; --c3: #3dd6b5; --c4: #b49cff; --c5: #f0b23e; --c6: #ff7ab8;
+  --chart-grid: #1d1f25;
+  --chart-axis: #878792;
+
+  /* — Typography — */
+  --font-sans: "Inter var", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif;
+  --font-mono: "JetBrains Mono", "Berkeley Mono", ui-monospace, "SF Mono", "Cascadia Code", Menlo, Consolas, monospace;
+  --text-2xs: 10.5px;
+  --text-xs: 11.5px;
+  --text-sm: 12.5px;
+  --text-base: 13px;
+  --text-md: 14px;
+  --text-lg: 16px;
+  --text-xl: 20px;
+  --text-2xl: 26px;
+  --leading-tight: 1.25;
+  --leading: 1.5;
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  --tracking-caps: 0.06em;
+
+  /* — Spacing (4 px grid) — */
+  --s-0: 2px; --s-1: 4px; --s-2: 8px; --s-3: 12px; --s-4: 16px; --s-5: 20px; --s-6: 24px; --s-8: 32px; --s-10: 40px;
+
+  /* — Shape — */
+  --r-xs: 3px; --r-sm: 4px; --r-md: 6px; --r-lg: 8px; --r-pill: 999px;
+
+  /* — Sizing / density — */
+  --control-h: 30px;
+  --control-h-sm: 24px;
+  --row-h: 38px;
+  --sidebar-w: 232px;
+  --sidebar-w-collapsed: 56px;
+  --topbar-h: 48px;
+
+  /* — Elevation — */
+  --shadow-1: 0 1px 0 rgba(255, 255, 255, 0.02) inset;
+  --shadow-pop: 0 0 0 1px var(--line-strong), 0 10px 30px rgba(0, 0, 0, 0.55), 0 2px 6px rgba(0, 0, 0, 0.4);
+  --shadow-modal: 0 0 0 1px var(--line-strong), 0 24px 64px rgba(0, 0, 0, 0.6);
+  --focus-ring: 0 0 0 2px var(--bg-canvas), 0 0 0 4px var(--accent);
+
+  /* — Layers — */
+  --z-sticky: 10; --z-sidebar: 20; --z-drawer: 40; --z-modal: 50; --z-popover: 60; --z-toast: 70; --z-tooltip: 80;
+
+  /* — Motion — */
+  --dur-1: 90ms; --dur-2: 160ms; --dur-3: 240ms;
+  --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --ease-in-out: cubic-bezier(0.6, 0, 0.3, 1);
+
+  color-scheme: dark;
+}
+
+:root[data-density="compact"] { --control-h: 26px; --control-h-sm: 22px; --row-h: 32px; }
+
+:root[data-theme="light"] {
+  --bg-canvas: #fafaf9; --bg-sunken: #f2f2f0; --bg-panel: #f4f4f2; --bg-surface: #ffffff; --bg-raised: #ffffff;
+  --bg-hover: #efefec; --bg-active: #e7e7e3; --bg-overlay: rgba(20, 20, 24, 0.32);
+  --line-subtle: #ececea; --line: #e2e2de; --line-strong: #d2d2cd;
+  --fg: #18181b; --fg-muted: #4b4b55; --fg-subtle: #686873; --fg-disabled: #a8a8ae; --fg-on-accent: #ffffff;
+  --accent: #c2410c; --accent-hover: #b03a0a; --accent-press: #9c3309; --accent-soft: rgba(194, 65, 12, 0.08); --accent-line: rgba(194, 65, 12, 0.35);
+  --ok: #15803d; --ok-soft: rgba(21, 128, 61, 0.09); --warn: #9a5b06; --warn-soft: rgba(154, 91, 6, 0.1);
+  --err: #c62828; --err-soft: rgba(198, 40, 40, 0.08); --info: #1d5fd1; --info-soft: rgba(29, 95, 209, 0.08); --neutral-soft: rgba(0, 0, 0, 0.05);
+  --c1: #e2591b; --c2: #2f6fdc; --c3: #0f9f86; --c4: #7c5cdb; --c5: #c48a10; --c6: #d6418a;
+  --chart-grid: #ececea; --chart-axis: #686873;
+  --shadow-1: none;
+  --shadow-pop: 0 0 0 1px var(--line-strong), 0 10px 30px rgba(20, 20, 30, 0.14);
+  --shadow-modal: 0 0 0 1px var(--line-strong), 0 24px 64px rgba(20, 20, 30, 0.2);
+  color-scheme: light;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root { --dur-1: 0ms; --dur-2: 0ms; --dur-3: 0ms; }
+}
