@@ -55,9 +55,9 @@ The `forge` binary is a headless daemon + CLI over the same core.
 | `automation.rs` | Workflow model, validation, templating, admission control (loop guards), execution with retries/timeouts/cancellation, checkpoints, recovery, scheduler. |
 | `plugins.rs` | Manifest/compat, install (hash, copy), sandbox command, JSON-RPC supervisor, permission-gated host API, crash/restart/quarantine. |
 
-## 3. Data model (SQLite, schema v3)
+## 3. Data model (SQLite, schema v4)
 
-`migrations/0001_init.sql`, `0002_audit_kv.sql`, `0003_disk_io.sql` (disk read/write throughput in raw and 1-minute metrics):
+`migrations/0001_init.sql`, `0002_audit_kv.sql`, `0003_disk_io.sql` (disk read/write throughput in raw and 1-minute metrics), `0004_ui_state.sql` (interface state that survives restarts):
 
 - `projects` — path (unique), detected metadata as JSON columns, git snapshot, health, *user-owned* fields (`category_id`, `pinned`) that scans never overwrite, `missing` flag.
 - `categories` — `ON DELETE SET NULL` from projects.
@@ -67,6 +67,7 @@ The `forge` binary is a headless daemon + CLI over the same core.
 - `events` — durable events (retention 20 000).
 - `metrics` (raw, ~every 10 s) and `metrics_1m` (rollups), `anomalies`.
 - `plugins` — manifest, content hash, granted permissions, status, crash count. `plugin_kv` — per-plugin storage (quota 1000 keys).
+- `ui_state` — key → JSON (last screen, selected workspace); keys validated, values ≤ 4 KiB.
 - `task_runs`, `audit_log`, `schema_migrations` (version, name, sha256).
 
 ## 4. Event contracts

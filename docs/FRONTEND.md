@@ -166,13 +166,17 @@ All screens use real endpoints. Added for this redesign (with Rust tests):
 `POST|DELETE /api/workspaces`, disk I/O in samples/history (schema v3), workflow `layout`,
 plugin `category`, and UI preferences in the config (`notify_on`, `sidebar_collapsed`, `density`).
 
+Persistent navigation: `GET /api/ui-state` and `PUT /api/ui-state/{key}` (schema v4, `ui_state` table) keep
+the last screen and the selected workspace in the core, because the server binds a new port on every launch
+and browser storage is per-origin.
+
 ## 12. Testing
 
 | Layer | Command | What it covers |
 |---|---|---|
 | Unit | `make ui-test` | formatting, argv tokenizer, fuzzy matching, shortcut parsing/matching/labels/conflicts, chart scales, workflow graph ⇄ definition, connection rules, validation |
 | Types | `make ui-typecheck` | the whole frontend under TypeScript 5.6 (`checkJs`, `noUnusedLocals`) |
-| End-to-end | `make e2e` | 49 checks against the real daemon in headless Chromium (routes, accessibility names, shortcuts, palette, filters, git view, command execution, allowlist rejection, studio save/run/validation, analytics, catalog install, settings validation, live charts, narrow layout) |
+| End-to-end | `make e2e` | 58 checks against the real daemon in headless Chromium (routes, accessibility names, shortcuts, palette, filters, git view, git push to a real remote and git init, command execution, allowlist rejection, studio save/run/validation, analytics, catalog install, plugin enable/disable from cards, settings validation, live charts, dashboard drill-downs, unique time-axis labels, relaunch restores the last screen, no overflow at desktop or narrow widths) |
 | Desktop engine | manual probe | the same routes load without errors inside WebKitGTK (the desktop app's engine) |
 
 ## 13. Known limitations

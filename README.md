@@ -110,9 +110,9 @@ Then **Plugins → todo-scanner → Review & enable**, grant permissions, and ru
 | | Isolation of untrusted plugins | ✅ (Linux) | bubblewrap — `malicious_plugin_is_contained` |
 | | Crash containment | ✅ | restart with backoff, quarantine after repeated crashes |
 | | Version compatibility | ✅ | semver `forge_api` requirement |
-| **E. Command center** | Unified dashboard | ✅ | health, activity, attention list, live metrics, events |
+| **E. Command center** | Unified dashboard | ✅ | health, attention list, live metrics, active processes, recent projects/runs, plugins, alerts; charts drill into System and Executions |
 | | Integrated task execution | ✅ | discovered tasks + ad-hoc argv commands, live output, cancel |
-| | Git status visualization | ✅ | working tree, commits, branches |
+| | Git status & remote operations | ✅ | working tree, commits, branches; fetch / pull --ff-only / push / init from the Git tab (hardened, audited exec) |
 | | Workspace configuration | ✅ | Settings view (all config sections, backups/restore) |
 | | Search across projects | ✅ | metadata, file names, contents; regex; .gitignore-aware |
 | | Customizable shortcuts | ✅ | `ui.shortcuts` (chords + sequences), editable in Settings |
@@ -187,7 +187,7 @@ p.run()
 make test            # Rust unit/integration/security/concurrency/crash-recovery/API tests + UI unit tests
 make test-nosandbox  # the "no bubblewrap" refusal path
 make lint            # clippy -D warnings + frontend type-check (TypeScript via npx, dev-only)
-make e2e             # 49 browser checks: real daemon + headless Chromium (set CHROME=… if not auto-found)
+make e2e             # 58 browser checks: real daemon + headless Chromium (set CHROME=… if not auto-found)
 make bench           # benchmarks (release)
 ```
 
@@ -240,8 +240,14 @@ Stated plainly — these are not hidden:
   flag; non-idempotent steps always wait for a human.
 - **Schedules** have ±0.5 s resolution and are not back-filled for time FORGE was not running.
 - **Search** is a bounded linear scan (5 s deadline, 1 MB files), not an index.
-- **Git** is visualization + read-only commands from the UI; there is no commit/push UI. Any git
-  command can still be run as an ad-hoc command or workflow step.
+- **Git** from the UI covers status, fetch, fast-forward pull, push and init. There is no staging,
+  commit, branch switching or merge UI (no backend API for them); any git command can still be run
+  as an ad-hoc command or workflow step. FORGE cannot prompt for credentials: pushes and fetches use
+  your SSH agent or credential helper and fail fast otherwise.
+- **Processes** are observed, not controlled: the core has no endpoint to signal or kill a process,
+  so the UI offers none.
+- **Automation Studio layout** is left-to-right only; long workflows are fitted by zooming out
+  (down to 35 %) rather than wrapping.
 - **Durable events** can be skipped under extreme bursts (> 65 536 queued); the count is surfaced as
   `events_dropped` in `/api/status`. Broadcast subscribers that lag are told how many events they missed.
 - **Workflow editor** has no minimap, multi-select or copy/paste; workflows are sequential (conditional

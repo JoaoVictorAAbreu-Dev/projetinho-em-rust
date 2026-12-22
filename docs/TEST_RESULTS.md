@@ -3,7 +3,7 @@
 Recorded on the development machine (Linux 7.0, 4 logical CPUs, 13 GiB RAM, Rust 1.100.0, bubblewrap 0.11.1, git 2.53).
 Reproduce with `make test` and `make bench`. Nothing below is hand-edited: it is the output of those commands.
 
-## Rust test suite — 67 passed, 0 failed
+## Rust test suite — 68 passed, 0 failed
 
 `cargo test --workspace --locked`. The 2 *ignored* entries are not skipped tests: they are the child-process entry points
 that the SIGKILL crash tests launch (re-executing the test binary) and then kill.
@@ -91,7 +91,7 @@ that the SIGKILL crash tests launch (re-executing the test binary) and then kill
 - ✅ `git_dirty_state_health_and_missing_projects`
 - ✅ `scanning_a_malicious_repo_does_not_execute_its_config`
 
-### `forge-server` · `tests/api.rs` — ok. 7 passed
+### `forge-server` · `tests/api.rs` — ok. 8 passed
 
 - ✅ `analytics_reflect_recorded_runs`
 - ✅ `diagnostics_maintenance_and_assets`
@@ -99,6 +99,7 @@ that the SIGKILL crash tests launch (re-executing the test binary) and then kill
 - ✅ `invalid_config_update_is_rejected_and_previous_kept`
 - ✅ `plugin_catalog_reports_install_state_and_updates`
 - ✅ `security_boundary`
+- ✅ `ui_state_persists_and_rejects_bad_input`
 - ✅ `workspaces_are_validated_canonicalized_and_deduplicated`
 
 ### Sandbox-less mode
@@ -141,9 +142,9 @@ print `SKIPPED: bubblewrap unavailable` and return early — they are **not** co
 
 TypeScript 5.6.3 over all of `ui/js` (`checkJs`, `noUnusedLocals`): **0 errors**.
 
-### Browser end-to-end (`make e2e`) — 49 passed, 0 failed
+### Browser end-to-end (`make e2e`) — 58 passed, 0 failed
 
-Real `forge` daemon on a throwaway workspace with real git repositories, driven in headless Chromium over the DevTools protocol.
+Real `forge` daemon on a throwaway workspace with real git repositories (one tracking a local bare remote), driven in headless Chromium over the DevTools protocol.
 
 ```
 ✔ app boots and connects to the live stream
@@ -176,6 +177,7 @@ Real `forge` daemon on a throwaway workspace with real git repositories, driven 
 ✔ route #/settings/shortcuts renders without errors
 ✔ route #/settings/data renders without errors
 ✔ route #/settings/diagnostics renders without errors
+✔ relaunching without a route reopens the last screen
 ✔ every button and link has an accessible name
 ✔ Ctrl+K opens the palette; typing and Enter navigates
 ✔ Ctrl+P opens project search scoped to projects
@@ -186,17 +188,24 @@ Real `forge` daemon on a throwaway workspace with real git repositories, driven 
 ✔ theme toggle switches and persists to config
 ✔ project filter narrows results without losing focus
 ✔ git view shows the uncommitted file of beta-web
+✔ git tab pushes the unpushed commit to the upstream through the Command Center
+✔ a folder without git can be initialized from its Git tab
 ✔ Command Center runs a real command and streams its output
 ✔ Command Center rejects a non-allowlisted program with guidance
 ✔ Studio: template → save → run → run succeeds with step overlay
 ✔ Studio validation blocks saving an incomplete exec step
 ✔ analytics reflect the executed run
 ✔ plugin catalog lists bundled plugins and installs one
+✔ installed plugin can be enabled and disabled from its card
 ✔ settings save persists and invalid values are rejected in place
 ✔ system view renders live charts with data
+✔ dashboard lists active processes and links into a filtered process table
+✔ time axes never repeat a label
+✔ runs-per-day chart drills into that day's executions
+✔ content area has no horizontal overflow at desktop width
 ✔ layout adapts to a narrow window without overflow
-
-49 passed, 0 failed
+✔ widening the window again leaves no overflow
+58 passed, 0 failed
 ```
 
 ### Desktop engine
