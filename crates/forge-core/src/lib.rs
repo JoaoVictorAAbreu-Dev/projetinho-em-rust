@@ -115,6 +115,10 @@ impl Core {
         // ---- crash recovery (before accepting new work)
         let n = db.with(|c| Ok(c.execute("UPDATE task_runs SET status='interrupted', finished_at=?1 WHERE status='running'", [now_ms()])?))?;
         if n > 0 { recovery.push(format!("{n} task run(s) were interrupted by the previous shutdown")); }
+        // Anomaly tracking state lives in the monitor's memory; anomalies left open by a
+        // previous process can never be resolved by this one, so close them now.
+        let closed = db.with(|c| Ok(c.execute("UPDATE anomalies SET resolved_at=?1 WHERE resolved_at IS NULL", [now_ms()])?))?;
+        if closed > 0 { tracing::info!(closed, "closed anomalies left open by the previous run"); }
         for (run, action) in engine.recover()? { recovery.push(format!("Workflow run {run}: {action}")); }
         for r in &recovery { tracing::warn!(recovery = %r); }
         *core.recovery_log.lock().unwrap() = recovery;

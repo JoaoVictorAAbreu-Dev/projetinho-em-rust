@@ -231,3 +231,16 @@ async fn interrupted_task_runs_are_marked_on_restart() {
     let core = start(&e).await;
     assert_eq!(core.task_runs(1).unwrap()[0].status, "interrupted");
 }
+
+#[tokio::test]
+async fn anomalies_left_open_by_a_previous_process_are_closed_on_start() {
+    let e = env();
+    {
+        let core = start(&e).await;
+        forge_core::monitor::record_anomaly(&core.db, "process.cpu", "warning", "stale", serde_json::json!({})).unwrap();
+    }
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let core = start(&e).await;
+    let open = forge_core::monitor::anomalies(&core.db, 10).unwrap().into_iter().filter(|a| a.resolved_at.is_none()).count();
+    assert_eq!(open, 0);
+}
