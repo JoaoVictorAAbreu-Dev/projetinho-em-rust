@@ -149,6 +149,25 @@ async fn diagnostics_maintenance_and_assets() {
 }
 
 #[tokio::test]
+async fn workspaces_are_validated_canonicalized_and_deduplicated() {
+    let (t, st) = setup().await;
+    let tok = st.token.to_string();
+    let core = st.core.clone();
+    let app = forge_server::router(st);
+    let dir = t.path().join("ws-a");
+    std::fs::create_dir_all(&dir).unwrap();
+    let post = |p: String| app.clone().oneshot(req("POST", "/api/workspaces", H, Some(&tok), None, Some(serde_json::json!({"path": p}).to_string())));
+    assert_eq!(post(dir.join("../ws-a").display().to_string()).await.unwrap().status(), StatusCode::OK);
+    assert_eq!(post(dir.display().to_string()).await.unwrap().status(), StatusCode::OK);
+    assert_eq!(core.config.get().workspace.roots, vec![dir.canonicalize().unwrap()], "canonical + deduplicated");
+    assert_eq!(post(t.path().join("missing").display().to_string()).await.unwrap().status(), StatusCode::BAD_REQUEST);
+    assert_eq!(post("relative/path".into()).await.unwrap().status(), StatusCode::BAD_REQUEST);
+    let r = app.clone().oneshot(req("DELETE", "/api/workspaces", H, Some(&tok), None, Some(serde_json::json!({"path": dir.canonicalize().unwrap()}).to_string()))).await.unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    assert!(core.config.get().workspace.roots.is_empty());
+}
+
+#[tokio::test]
 async fn plugin_catalog_reports_install_state_and_updates() {
     let (t, st) = setup().await;
     let tok = st.token.to_string();

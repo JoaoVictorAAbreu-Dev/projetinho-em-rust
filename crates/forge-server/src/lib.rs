@@ -100,6 +100,7 @@ pub fn router(state: AppState) -> Router {
         .route("/analytics/projects", get(analytics_projects))
         .route("/plugins/catalog", get(plugin_catalog))
         .route("/diagnostics", get(diagnostics))
+        .route("/workspaces", post(add_workspace).delete(remove_workspace))
         .route("/maintenance", post(maintenance))
         .route("/events", get(events))
         .route("/audit", get(audit));
@@ -287,6 +288,30 @@ async fn analytics_projects(State(st): State<AppState>, Query(q): Query<DaysQ>) 
 }
 async fn plugin_catalog(State(st): State<AppState>) -> R<Vec<forge_core::plugins::CatalogEntry>> { Ok(Json(blocking(move || st.core.plugins.catalog()).await?)) }
 async fn diagnostics(State(st): State<AppState>) -> R<Value> { Ok(Json(blocking(move || st.core.diagnostics()).await?)) }
+#[derive(Deserialize)] struct WsBody { path: String }
+/// Add a workspace root: must be an existing directory; stored canonicalized and de-duplicated.
+async fn add_workspace(State(st): State<AppState>, Json(b): Json<WsBody>) -> R<Value> {
+    let raw = b.path.trim();
+    let expanded = if let Some(rest) = raw.strip_prefix("~/") { forge_core::paths::home_dir().join(rest) } else { std::path::PathBuf::from(raw) };
+    if !expanded.is_absolute() { return Err(Error::invalid("use an absolute path (or ~/…)").into()); }
+    let canon = expanded.canonicalize().map_err(|_| Error::invalid(format!("{} does not exist", expanded.display())))?;
+    if !canon.is_dir() { return Err(Error::invalid(format!("{} is not a directory", canon.display())).into()); }
+    let c2 = canon.clone();
+    st.core.config.update(move |c| if !c.workspace.roots.contains(&c2) { c.workspace.roots.push(c2.clone()) })?;
+    st.core.db.audit("user", "workspace.add", json!({"path": canon}), "allowed");
+    st.core.bus.emit("config.changed", json!({}));
+    Ok(Json(json!({"path": canon})))
+}
+async fn remove_workspace(State(st): State<AppState>, Json(b): Json<WsBody>) -> R<Value> {
+    let p = std::path::PathBuf::from(b.path.trim());
+    let before = st.core.config.get().workspace.roots.len();
+    let p2 = p.clone();
+    let after = st.core.config.update(move |c| c.workspace.roots.retain(|r| r != &p2))?.workspace.roots.len();
+    if before == after { return Err(Error::not_found("workspace root").into()); }
+    st.core.bus.emit("config.changed", json!({}));
+    Ok(Json(json!({"removed": p})))
+}
+
 #[derive(Deserialize)] struct MaintBody { action: String }
 async fn maintenance(State(st): State<AppState>, Json(b): Json<MaintBody>) -> R<Value> { Ok(Json(json!({"message": st.core.maintenance(&b.action).await?}))) }
 
