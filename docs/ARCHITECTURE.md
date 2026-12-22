@@ -55,9 +55,9 @@ The `forge` binary is a headless daemon + CLI over the same core.
 | `automation.rs` | Workflow model, validation, templating, admission control (loop guards), execution with retries/timeouts/cancellation, checkpoints, recovery, scheduler. |
 | `plugins.rs` | Manifest/compat, install (hash, copy), sandbox command, JSON-RPC supervisor, permission-gated host API, crash/restart/quarantine. |
 
-## 3. Data model (SQLite, schema v2)
+## 3. Data model (SQLite, schema v3)
 
-`migrations/0001_init.sql`, `0002_audit_kv.sql`:
+`migrations/0001_init.sql`, `0002_audit_kv.sql`, `0003_disk_io.sql` (disk read/write throughput in raw and 1-minute metrics):
 
 - `projects` — path (unique), detected metadata as JSON columns, git snapshot, health, *user-owned* fields (`category_id`, `pinned`) that scans never overwrite, `missing` flag.
 - `categories` — `ON DELETE SET NULL` from projects.
