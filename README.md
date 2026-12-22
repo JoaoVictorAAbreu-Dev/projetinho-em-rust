@@ -242,8 +242,9 @@ Stated plainly — these are not hidden:
 - **Search** is a bounded linear scan (5 s deadline, 1 MB files), not an index.
 - **Git** from the UI covers status, fetch, fast-forward pull, push and init. There is no staging,
   commit, branch switching or merge UI (no backend API for them); any git command can still be run
-  as an ad-hoc command or workflow step. FORGE cannot prompt for credentials: pushes and fetches use
-  your SSH agent or credential helper and fail fast otherwise.
+  as an ad-hoc command or workflow step. FORGE cannot answer credential prompts: pushes and fetches rely
+  on your SSH agent or credential helper; without one the command fails or is stopped at the
+  command timeout.
 - **Processes** are observed, not controlled: the core has no endpoint to signal or kill a process,
   so the UI offers none.
 - **Automation Studio layout** is left-to-right only; long workflows are fitted by zooming out
