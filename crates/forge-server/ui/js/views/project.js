@@ -6,7 +6,8 @@ import { navigate } from '../core/router.js';
 import { api, put, post } from '../core/api.js';
 import { ago, shortPath, dateTime, duration, healthTone, plural } from '../core/format.js';
 import { Button, Tabs, Panel, EmptyState, ErrorState, Skeleton, HealthRing, Badge, Chip, KeyValue, MetricCard, StatusBadge, Switch, Banner } from '../ui/components.js';
-import { Select, menu, act, toast } from '../ui/overlay.js';
+import { Select, menu, act, toast, confirm } from '../ui/overlay.js';
+import * as live from '../core/live.js';
 import { Table } from '../ui/table.js';
 import { R, res, refresh } from '../state.js';
 import { go, runTask } from '../actions.js';
@@ -77,12 +78,13 @@ function overviewTab(p) {
 
 /** @param {any} p */
 function gitTab(p) {
-  if (!p.is_git) return Panel({ title: 'Git', body: EmptyState({ icon: 'git', title: 'Not a git repository', message: 'Initialize a repository to track changes. You can run `git init` from the Command Center.', actions: [Button({ label: 'Open Command Center', icon: 'terminal', onClick: () => navigate('commands', { query: { project: String(p.id), cmd: 'git init' } }) })] }) });
+  if (!p.is_git) return Panel({ title: 'Git', body: EmptyState({ icon: 'git', title: 'Not a git repository', message: 'Initialize a repository to track changes. FORGE runs `git init` in this folder and shows the output in the Command Center.', actions: [Button({ label: 'Initialize repository', icon: 'git', variant: 'primary', onClick: () => gitOp(p, 'git init', ['init']) }), Button({ label: 'Open Command Center', icon: 'terminal', onClick: () => navigate('commands', { query: { project: String(p.id), cmd: 'git init' } }) })] }) });
   const box = h('div', { class: 'col gap-4' }, Skeleton({ lines: 6 }));
   api(`/projects/${p.id}/git`).then((/** @type {any} */ d) => {
     const s = d.status;
     const legend = h('div', { class: 'row wrap subtle xs' }, Object.entries(GIT_CODES).map(([k, [l]]) => h('span', null, h('b', { class: 'mono' }, k), ' ', l)));
     replace(box,
+      h('div', { class: 'toolbar' }, h('span', { class: 'subtle xs grow' }, s.upstream ? `Remote operations run in the Command Center against ${s.upstream}.` : 'No upstream branch is configured, so fetch, pull and push are unavailable.'), ...gitActions(p, s)),
       h('div', { class: 'grid g-metrics' },
         MetricCard({ label: 'Branch', icon: 'branch', value: s.branch || '—', sub: s.upstream ? `tracking ${s.upstream}` : 'No upstream configured' }),
         MetricCard({ label: 'Ahead / behind', icon: 'arrowUp', value: `${s.ahead} / ${s.behind}`, sub: s.ahead ? `${plural(s.ahead, 'commit')} to push` : 'Up to date with upstream', tone: s.behind ? 'warn' : null }),
@@ -98,6 +100,35 @@ function gitTab(p) {
   }).catch((e) => replace(box, ErrorState(e, () => go(`projects/${p.id}/git`))));
   return box;
 }
+/** Same hardening FORGE applies to its own git reads: a hostile repository's config cannot run code. */
+const GIT_SAFE = ['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null'];
+
+/** Run a git command in the project through the exec layer (no shell, allowlisted, audited),
+ * open its live output and re-analyse the project once it finishes.
+ * @param {any} p @param {string} label @param {string[]} args */
+async function gitOp(p, label, args) {
+  const r = /** @type {any} */ (await act(label, () => post(`/projects/${p.id}/run`, { program: 'git', args: [...GIT_SAFE, ...args] })));
+  const off = live.on('task.finished', (e) => {
+    if (e.payload?.run_id !== r.run_id) return;
+    off();
+    post(`/projects/${p.id}/refresh`).then(() => refresh('projects')).catch(() => {});
+  });
+  refresh('tasks');
+  go(`commands/${r.run_id}`);
+}
+
+/** @param {any} p @param {any} s git status */
+function gitActions(p, s) {
+  return [
+    Button({ label: 'Fetch', icon: 'refresh', size: 'sm', variant: 'ghost', title: 'git fetch --prune: update remote-tracking branches', disabled: !s.upstream, onClick: () => gitOp(p, 'Fetch', ['fetch', '--prune']) }),
+    Button({ label: 'Pull', icon: 'arrowDown', size: 'sm', variant: 'ghost', title: 'git pull --ff-only: fast-forward only, never creates a merge commit', disabled: !s.upstream || !!s.conflicts, onClick: () => gitOp(p, 'Pull', ['pull', '--ff-only']) }),
+    Button({ label: s.ahead ? `Push ${s.ahead}` : 'Push', icon: 'arrowUp', size: 'sm', title: 'git push to the tracked upstream', disabled: !s.upstream || !s.ahead, onClick: async () => {
+      if (await confirm({ title: `Push ${plural(s.ahead, 'commit')} to ${s.upstream}?`, message: 'This publishes your local commits to the remote. FORGE cannot prompt for credentials: the push uses your configured SSH key or credential helper.', confirmLabel: 'Push' }))
+        await gitOp(p, 'Push', ['push']);
+    } }),
+  ];
+}
+
 /** @param {string} c */
 function code(c) {
   if (c === '.' || !c) return h('span', { class: 'subtle' }, '·');

@@ -11,7 +11,7 @@ import { post } from '../core/api.js';
 import * as live from '../core/live.js';
 import { local } from '../core/store.js';
 import { ago, duration, shortPath, splitArgs, dateTime, clock } from '../core/format.js';
-import { Button, IconButton, Panel, EmptyState, ErrorState, Skeleton, StatusBadge, Segmented, Kbd, PageHead, Chip } from '../ui/components.js';
+import { Button, IconButton, Panel, EmptyState, ErrorState, Skeleton, StatusBadge, Segmented, PageHead, Chip } from '../ui/components.js';
 import { Select, toast, act } from '../ui/overlay.js';
 import { R, res, refresh, visibleProjects, outputs, cfg } from '../state.js';
 import { go, runTask } from '../actions.js';
@@ -99,7 +99,7 @@ export default function commands(root, ctx) {
     unsub?.(); unsub = null; clearInterval(timer);
     const id = current().segments[1] || '';
     selectedRun = id;
-    if (!id) { replace(output, Panel({ title: 'Output', body: EmptyState({ icon: 'terminal', title: 'Nothing selected', message: 'Run a command or pick one from the history to see its output.', actions: [Kbd('enter')] }) })); return; }
+    if (!id) { replace(output, Panel({ title: 'Output', body: EmptyState({ icon: 'terminal', title: 'Nothing selected', message: 'Type a command above and press Enter, or pick a run from the history to see its output.', actions: [Button({ label: 'Focus command line', icon: 'terminal', size: 'sm', onClick: () => input.focus() })] }) })); return; }
     const t = (res('tasks').data || []).find((/** @type {any} */ x) => x.id === id);
     if (!t) { replace(output, Panel({ title: 'Output', body: res('tasks').status === 'ready' ? EmptyState({ compact: true, title: 'Run not found', message: 'It may have been cleared from history.' }) : Skeleton({ lines: 5 }) })); return; }
     const term = h('pre', { class: 'terminal', style: { minHeight: '360px', maxHeight: 'calc(100vh - 330px)', margin: 0, borderRadius: 0, border: 0 }, tabindex: '0', 'aria-label': 'Command output', 'aria-live': t.status === 'running' ? 'polite' : null });

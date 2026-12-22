@@ -41,6 +41,10 @@ function repoWith(name, files) {
   return d;
 }
 repoWith('alpha-api', { 'Cargo.toml': '[package]\nname="alpha"\nversion="0.1.0"\n[dependencies]\naxum="0.8"\n', 'src/main.rs': 'fn main() { /* TODO: wire routes */ }\n', 'README.md': '# alpha', Makefile: 'hello:\n\t@echo hello-from-make\n' });
+// alpha-api tracks a local bare remote and is one commit ahead (exercises fetch/pull/push from the UI).
+const remote = join(tmp, 'alpha-remote.git');
+execFileSync('git', ['init', '-q', '--bare', '-b', 'main', remote]);
+{ const a = join(ws, 'alpha-api'); git(a, 'remote', 'add', 'origin', remote); git(a, 'push', '-q', '-u', 'origin', 'main'); writeFileSync(join(a, 'CHANGELOG.md'), '# changes\n'); git(a, 'add', '-A'); git(a, 'commit', '-q', '-m', 'add changelog'); }
 const web = repoWith('beta-web', { 'package.json': '{"scripts":{"build":"vite build"},"dependencies":{"react":"18","vite":"5"}}', 'src/App.tsx': 'export const App = () => null; // TODO tests\n', 'README.md': '# beta' });
 writeFileSync(join(web, 'src/new.ts'), 'export {}\n'); // an uncommitted change
 mkdirSync(join(ws, 'gamma-scripts'), { recursive: true }); writeFileSync(join(ws, 'gamma-scripts/requirements.txt'), 'flask\n'); writeFileSync(join(ws, 'gamma-scripts/app.py'), 'print(1)\n');
@@ -178,6 +182,29 @@ await check('git view shows the uncommitted file of beta-web', async () => {
   const beta = (await apiCall('/projects')).find(p => p.name === 'beta-web');
   await go(`projects/${beta.id}/git`); await waitFor(`[...document.querySelectorAll('td')].some(td => td.textContent.includes('src/new.ts'))`);
 });
+await check('git tab pushes the unpushed commit to the upstream through the Command Center', async () => {
+  const alpha = (await apiCall('/projects')).find(p => p.name === 'alpha-api');
+  await go(`projects/${alpha.id}/git`);
+  await waitFor(`[...document.querySelectorAll('button')].some(b => b.textContent.trim() === 'Push 1' && !b.disabled)`, 8000);
+  await evaluate(`[...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Push 1').click()`);
+  await waitFor(`[...document.querySelectorAll('.dialog button')].some(b => b.textContent.trim() === 'Push')`);
+  await evaluate(`[...document.querySelectorAll('.dialog button')].find(b => b.textContent.trim() === 'Push').click()`);
+  await waitFor(`location.hash.startsWith('#/commands/')`);
+  for (let i = 0; i < 60; i++) { if (execFileSync('git', ['-C', remote, 'log', '--oneline']).toString().includes('add changelog')) break; await sleep(150); }
+  if (!execFileSync('git', ['-C', remote, 'log', '--oneline']).toString().includes('add changelog')) throw new Error('commit did not reach the remote');
+  // the project is re-analysed after the push: no longer ahead
+  for (let i = 0; i < 40; i++) { const p = (await apiCall('/projects')).find(x => x.name === 'alpha-api'); if (p.git.ahead === 0) return; await sleep(150); }
+  throw new Error('project still reports unpushed commits');
+});
+await check('a folder without git can be initialized from its Git tab', async () => {
+  const gamma = (await apiCall('/projects')).find(p => p.name === 'gamma-scripts');
+  await go(`projects/${gamma.id}/git`);
+  await waitFor(`[...document.querySelectorAll('button')].some(b => b.textContent.trim() === 'Initialize repository')`);
+  await evaluate(`[...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Initialize repository').click()`);
+  await waitFor(`location.hash.startsWith('#/commands/')`);
+  for (let i = 0; i < 40; i++) { const p = (await apiCall('/projects')).find(x => x.name === 'gamma-scripts'); if (p.is_git) return; await sleep(150); }
+  throw new Error('gamma-scripts was not re-analysed as a git repository');
+});
 await check('Command Center runs a real command and streams its output', async () => {
   const alpha = (await apiCall('/projects')).find(p => p.name === 'alpha-api');
   await go(`commands?project=${alpha.id}`); await waitFor(`document.querySelector('#cc-input')`);
@@ -277,7 +304,7 @@ await check('widening the window again leaves no overflow', async () => {
   if (d[0] > 1) throw new Error(`document overflows by ${d[0]}px: ${d[1].join(' | ')}`);
 });
 if (SHOTS) { await go('overview'); await sleep(1500); await evaluate(`const c = document.querySelector('main.content'); c.scrollTop = c.scrollHeight`); await shot('overview-lower'); }
-if (SHOTS) for (const [r, n] of [['overview', 'overview'], ['projects', 'projects'], ['projects?tab=insights', 'project-insights'], ['automations?tab=analytics', 'automation-analytics'], ['plugins', 'plugins'], ['settings/shortcuts', 'settings-shortcuts'], ['automations/new?template=nightly-tests', 'studio-branch'], ['system', 'system-full']]) { await go(r); await sleep(1500); await shot(n); }
+if (SHOTS) for (const [r, n] of [['overview', 'overview'], ['projects', 'projects'], ['projects?tab=insights', 'project-insights'], ['automations?tab=analytics', 'automation-analytics'], ['plugins', 'plugins'], ['settings/shortcuts', 'settings-shortcuts'], ['automations/new?template=nightly-tests', 'studio-branch'], ['system', 'system-full'], ['projects/1/git', 'project-git'], ['commands', 'commands']]) { await go(r); await sleep(1500); await shot(n); }
 
 // ------------------------------------------------------------------ report
 sock.close(); chrome.kill('SIGKILL'); daemon.kill('SIGINT');
