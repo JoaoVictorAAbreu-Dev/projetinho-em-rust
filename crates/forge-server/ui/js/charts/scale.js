@@ -50,6 +50,14 @@ export function timeTicks(t0, t1, count = 5) {
   return out;
 }
 
+/** Label precision for time ticks: sub-minute steps need seconds, or adjacent labels repeat
+ * (e.g. 15 s ticks all reading "09:15"). @param {number} span @param {number} step
+ * @returns {'date'|'minutes'|'seconds'} */
+export function tickFormat(span, step) {
+  if (span > 2 * 86400e3) return 'date';
+  return step < 60e3 ? 'seconds' : 'minutes';
+}
+
 /** Split points into runs where the gap between consecutive timestamps exceeds
  * `factor` × the median interval (so missing data is not drawn as a straight line).
  * @template {{t: number}} P @param {P[]} pts @param {number} [factor] @returns {P[][]} */

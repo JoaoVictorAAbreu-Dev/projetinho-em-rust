@@ -5,7 +5,7 @@
  * (←/→ when focused), screen-reader summary, live `update()` without re-creating DOM.
  */
 import { h, s, replace } from '../core/dom.js';
-import { linear, niceTicks, niceBytesTicks, timeTicks, segments, nearest } from './scale.js';
+import { linear, niceTicks, niceBytesTicks, timeTicks, tickFormat, segments, nearest } from './scale.js';
 import { showTip, hideTip, tipRow } from './tooltip.js';
 import { clock, date } from '../core/format.js';
 
@@ -49,9 +49,9 @@ export function TimeSeries(o) {
         g.append(s('text', { x: PAD.l - 8, y: y(v) + 3.5, 'text-anchor': 'end' }, state.yFormat(v)));
       }
       const span = t1 - t0;
-      for (const t of timeTicks(t0, t1, Math.max(2, Math.floor(W / 110)))) {
-        g.append(s('text', { x: x(t), y: H - 5, 'text-anchor': 'middle' }, span > 2 * 86400e3 ? date(t) : clock(t)));
-      }
+      const ticks = timeTicks(t0, t1, Math.max(2, Math.floor(W / 110)));
+      const fmt = tickFormat(span, ticks.length > 1 ? ticks[1] - ticks[0] : span);
+      for (const t of ticks) g.append(s('text', { x: x(t), y: H - 5, 'text-anchor': 'middle' }, fmt === 'date' ? date(t) : clock(t, fmt === 'seconds')));
       svg.append(g);
     }
     series.forEach((sr, i) => {

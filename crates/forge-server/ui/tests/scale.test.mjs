@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { linear, niceTicks, niceBytesTicks, timeTicks, segments, nearest } from '../js/charts/scale.js';
+import { linear, niceTicks, niceBytesTicks, timeTicks, tickFormat, segments, nearest } from '../js/charts/scale.js';
 
 test('linear scale and inverse', () => {
   const s = linear([0, 100], [0, 200]);
@@ -36,4 +36,12 @@ test('count axes use whole-number steps; byte axes stay binary-aligned when pinn
   const ram = 13.1 * 1024 ** 3;
   const t = niceBytesTicks(ram);
   assert.ok(t.ticks.every(v => v % (1024 ** 3) === 0), 'ticks land on whole GiB');
+});
+
+test('sub-minute tick steps are labeled with seconds so labels never repeat', () => {
+  const t0 = Date.UTC(2026, 0, 1, 9, 15, 3), t1 = t0 + 120e3;
+  const ticks = timeTicks(t0, t1, 5);
+  assert.equal(tickFormat(t1 - t0, ticks[1] - ticks[0]), 'seconds');
+  assert.equal(tickFormat(3600e3, 900e3), 'minutes');
+  assert.equal(tickFormat(7 * 86400e3, 86400e3), 'date');
 });
