@@ -5,8 +5,8 @@
  */
 import { h } from '../core/dom.js';
 import { icon } from '../core/icons.js';
-import { href } from '../core/router.js';
-import { bytes, rate, pct, ago, duration, loadTone, shortPath, plural, date } from '../core/format.js';
+import { href, navigate } from '../core/router.js';
+import { bytes, rate, pct, ago, duration, loadTone, shortPath, plural, date, percent } from '../core/format.js';
 import { Button, MetricCard, Panel, EmptyState, Skeleton, ErrorState, StatusBadge, HealthRing, Badge, Meter, PageHead } from '../ui/components.js';
 import { TimeSeries } from '../charts/timeseries.js';
 import { ColumnChart } from '../charts/bars.js';
@@ -83,7 +83,7 @@ export default function dashboard(root, ctx) {
         spark: Meter({ value: disk, label: 'Disk usage', tone: loadTone(disk, 85, 95) }), onClick: () => go('system') }),
       MetricCard({ label: 'Network', icon: 'network', value: rate(s.net_rx).split(' ')[0], unit: rate(s.net_rx).split(' ').slice(1).join(' ') + ' ↓', sub: `↑ ${rate(s.net_tx)}`,
         spark: Sparkline(samples.map((/** @type {any} */ x) => x.net_rx), { label: 'Download rate', color: 'var(--c3)' }), onClick: () => go('system') }),
-      MetricCard({ label: 'Top process', icon: 'process', value: procs[0] ? procs[0].cpu.toFixed(0) : '–', unit: procs[0] ? '% CPU' : '', sub: procs[0] ? `${procs[0].name} · ${bytes(procs[0].mem)}` : 'Waiting for process scan', onClick: () => go('system') }));
+      MetricCard({ label: 'Top process', icon: 'process', value: procs[0] ? procs[0].cpu.toFixed(0) : '–', unit: procs[0] ? '% CPU' : '', sub: procs[0] ? `${procs[0].name} · ${bytes(procs[0].mem)}` : 'Waiting for process scan', onClick: () => procs[0] ? navigate('system', { query: { proc: procs[0].name } }) : go('system') }));
   });
   root.append(metrics);
 
@@ -102,12 +102,12 @@ export default function dashboard(root, ctx) {
     if (r.status === 'error' && !r.data) return ErrorState(r.error, () => R.automationAnalytics(14));
     if (!r.data) return Skeleton({ height: 190 });
     if (!r.data.total) return EmptyState({ compact: true, icon: 'workflow', title: 'No workflow runs in 14 days', message: 'Run history appears here once automations execute.', actions: [Button({ label: 'Open Automation Studio', size: 'sm', onClick: () => go('automations') })] });
-    return ColumnChart({ label: 'Workflow runs per day, last 14 days', height: 166, series: [{ key: 'succeeded', name: 'Succeeded', color: 'var(--ok)' }, { key: 'failed', name: 'Failed', color: 'var(--err)' }, { key: 'other', name: 'Cancelled / interrupted', color: 'var(--fg-subtle)' }],
+    return ColumnChart({ label: 'Workflow runs per day, last 14 days. Select a day to list its executions.', height: 166, onSelect: (i) => navigate('automations', { query: { tab: 'executions', day: String(r.data.per_day[i].day) } }), series: [{ key: 'succeeded', name: 'Succeeded', color: 'var(--ok)' }, { key: 'failed', name: 'Failed', color: 'var(--err)' }, { key: 'other', name: 'Cancelled / interrupted', color: 'var(--fg-subtle)' }],
       buckets: r.data.per_day.map((/** @type {any} */ d) => ({ label: new Date(d.day).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }), short: date(d.day), values: { succeeded: d.succeeded, failed: d.failed, other: d.cancelled + d.interrupted } })) });
   });
   root.append(h('div', { class: 'grid g-21' },
     Panel({ title: 'Resources', sub: 'Live · CPU & memory utilization (%) · updates every 2 s', body: live.el, actions: [Button({ label: 'System', size: 'sm', variant: 'ghost', icon: 'chevronRight', onClick: () => go('system') })] }),
-    Panel({ title: 'Automation runs', sub: 'Last 14 days · runs per day', body: autoChart, actions: [Button({ label: 'Studio', size: 'sm', variant: 'ghost', icon: 'chevronRight', onClick: () => go('automations') })] })));
+    Panel({ title: 'Automation runs', sub: 'Last 14 days · click a day to see its runs', body: autoChart, actions: [Button({ label: 'Studio', size: 'sm', variant: 'ghost', icon: 'chevronRight', onClick: () => go('automations') })] })));
 
   // — Activity row
   const recentProjects = region(ctx, ['projects', 'workspace'], () => {
@@ -158,7 +158,18 @@ export default function dashboard(root, ctx) {
     return h('div', { class: 'list' }, a.slice(0, 6).map((/** @type {any} */ x) => h('a', { class: 'list-row', href: '#/system' }, StatusBadge(x.resolved_at ? 'resolved' : x.severity),
       h('span', { class: 'primary grow ellipsis' }, x.message), h('span', { class: 'secondary' }, ago(x.ts)))));
   });
-  root.append(h('div', { class: 'grid g-2' },
-    Panel({ title: 'Plugins', sub: 'Installed · sandboxed', body: pluginsBox, flush: true }),
+  const procBox = region(ctx, ['current'], () => {
+    const ps = res('current').data?.processes;
+    if (!ps) return h('div', { class: 'panel-body' }, Skeleton({ lines: 6 }));
+    if (!ps.length) return EmptyState({ compact: true, icon: 'process', title: 'Process scan pending', message: 'The process table refreshes every 10 s while FORGE is open.' });
+    return h('div', { class: 'list' }, [...ps].sort((a, b) => b.cpu - a.cpu).slice(0, 6).map((/** @type {any} */ p) => h('a', { class: 'list-row', href: `#/system?proc=${encodeURIComponent(p.name)}`, title: `Show ${p.name} in the process table` },
+      Meter({ value: Math.min(100, p.cpu), label: `${p.name} CPU`, width: '40px', tone: loadTone(p.cpu, 50, 80) === 'ok' ? 'neutral' : loadTone(p.cpu, 50, 80) }),
+      h('div', { class: 'grow col', style: { gap: '1px', minWidth: '0' } }, h('span', { class: 'primary ellipsis mono xs' }, p.name), h('span', { class: 'secondary ellipsis' }, `pid ${p.pid} · ${p.status} · up ${duration(p.run_time * 1000)}`)),
+      h('span', { class: 'col', style: { gap: '1px', alignItems: 'flex-end' } }, h('span', { class: 'num' }, percent(p.cpu, 1)), h('span', { class: 'secondary num' }, bytes(p.mem))))));
+  });
+  ctx.every(10_000, () => { R.current().catch(() => {}); });
+  root.append(h('div', { class: 'grid g-3' },
+    Panel({ title: 'Active processes', sub: 'Top by CPU · refreshed every 10 s', body: procBox, flush: true, actions: [Button({ label: 'All', size: 'sm', variant: 'ghost', onClick: () => go('system') })] }),
+    Panel({ title: 'Plugins', sub: 'Installed · sandboxed', body: pluginsBox, flush: true, actions: [Button({ label: 'Manage', size: 'sm', variant: 'ghost', onClick: () => go('plugins') })] }),
     Panel({ title: 'System alerts', sub: 'Anomaly detection', body: alertsBox, flush: true })));
 }

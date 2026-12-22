@@ -25,7 +25,7 @@ const RANGE_MS = { '15m': 9e5, '1h': 36e5, '6h': 216e5, '24h': 864e5, '7d': 6048
 /** @param {HTMLElement} root @param {any} ctx */
 export default function system(root, ctx) {
   let range = current().query.get('range') || 'live';
-  const pf = { q: '', sort: 'cpu', dir: /** @type {'asc'|'desc'} */ ('desc'), top: 'cpu' };
+  const pf = { q: current().query.get('proc') || '', sort: 'cpu', dir: /** @type {'asc'|'desc'} */ ('desc'), top: 'cpu' };
   ctx.setHeader({ crumbs: [{ label: 'System' }], actions: [Segmented({ label: 'Time range', value: range, options: RANGES, onChange: (v) => { range = v; setQuery({ range: v === 'live' ? null : v }); loadHistory(); drawCharts(); } })] });
   root.append(PageHead({ title: 'System', desc: 'Resource usage of this machine, measured by FORGE (sample cost and its own overhead are shown too).' }));
   R.current().catch(() => {}); R.anomalies().catch(() => {}); R.diagnosticsSys().catch(() => {});
@@ -116,7 +116,7 @@ export default function system(root, ctx) {
     const procs = res('current').data?.processes || [];
     if (!procs.length) return Skeleton({ lines: 6 });
     const top = [...procs].sort((a, b) => (pf.top === 'cpu' ? b.cpu - a.cpu : b.mem - a.mem)).slice(0, 10);
-    return BarList({ label: `Top processes by ${pf.top === 'cpu' ? 'CPU' : 'memory'}`, format: (v) => (pf.top === 'cpu' ? percent(v, 1) : bytes(v)), items: top.map((p, i) => ({ label: p.name, sub: `pid ${p.pid}`, value: pf.top === 'cpu' ? p.cpu : p.mem, color: `color-mix(in srgb, ${series(i)} 28%, transparent)` })) });
+    return BarList({ label: `Top processes by ${pf.top === 'cpu' ? 'CPU' : 'memory'}`, format: (v) => (pf.top === 'cpu' ? percent(v, 1) : bytes(v)), items: top.map((p, i) => ({ label: p.name, sub: `pid ${p.pid}`, value: pf.top === 'cpu' ? p.cpu : p.mem, color: `color-mix(in srgb, ${series(i)} 28%, transparent)`, onClick: () => filterProc(String(p.pid)) })) });
   });
   const distribution = region(ctx, ['current'], () => {
     const d = res('current').data; const procs = d?.processes || []; const s = d?.sample;
@@ -126,8 +126,16 @@ export default function system(root, ctx) {
     return Donut({ label: 'Memory in use by process', format: (v) => bytes(v), center: { value: bytes(s.mem_used, 1), label: 'in use' },
       items: [...top.map((p, i) => ({ label: p.name, value: p.mem, color: series(i) })), { label: 'Everything else', value: rest, color: 'var(--fg-subtle)' }] });
   });
+  const procSearch = SearchField({ placeholder: 'Filter name or PID', label: 'Filter processes', width: '200px', value: pf.q, onInput: (v) => { pf.q = v; setQuery({ proc: v || null }); procTable.redraw(); } });
+  /** Filter the process table (from a chart row or a dashboard link) and bring it into view. @param {string} v */
+  const filterProc = (v) => {
+    pf.q = v; setQuery({ proc: v || null }); procTable.redraw();
+    const input = /** @type {HTMLInputElement | null} */ (procSearch.querySelector('input')); if (input) input.value = v;
+    procSearch.closest('.panel')?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  };
+  if (pf.q) setTimeout(() => procSearch.closest('.panel')?.scrollIntoView({ block: 'start' }), 250);
   root.append(h('div', { class: 'grid g-21' },
-    Panel({ title: 'Processes', sub: 'Top 40 by CPU · refreshed every 10 s', flush: true, actions: [SearchField({ placeholder: 'Filter name or PID', label: 'Filter processes', width: '200px', onInput: (v) => { pf.q = v; procTable.redraw(); } })], body: procTable }),
+    Panel({ title: 'Processes', sub: 'Top 40 by CPU · refreshed every 10 s', flush: true, actions: [procSearch], body: procTable }),
     h('div', { class: 'col gap-4' },
       Panel({ title: 'Resource comparison', sub: 'Top 10 processes', actions: [Segmented({ label: 'Compare by', value: pf.top, options: [{ value: 'cpu', label: 'CPU' }, { value: 'mem', label: 'Memory' }], onChange: (v) => { pf.top = v; compare.redraw(); } })], body: compare }),
       Panel({ title: 'Memory distribution', sub: 'Largest processes (RSS) vs. the rest', body: distribution }))));

@@ -230,6 +230,34 @@ await check('system view renders live charts with data', async () => {
   if (paths < 4) throw new Error('charts empty: ' + paths);
   await shot('system');
 });
+await check('dashboard lists active processes and links into a filtered process table', async () => {
+  await go('overview');
+  await waitFor(`[...document.querySelectorAll('.panel h2')].some(e => e.textContent === 'Active processes') && document.querySelector('a.list-row[href^="#/system?proc="]')`, 15000);
+  const name = await evaluate(`const a = document.querySelector('a.list-row[href^="#/system?proc="]'); a.click(); return decodeURIComponent(a.getAttribute('href').split('proc=')[1])`);
+  await waitFor(`location.hash.startsWith('#/system') && document.querySelector('input[aria-label="Filter processes"]')?.value === ${JSON.stringify(name)}`);
+  const ok = await evaluate(`return [...document.querySelectorAll('table[aria-label="Top processes"] tbody tr')].every(r => r.textContent.toLowerCase().includes(${JSON.stringify(name.toLowerCase())}))`);
+  if (!ok) throw new Error('process table not filtered to ' + name);
+});
+await check('time axes never repeat a label', async () => {
+  await go('overview'); await sleep(2500);
+  const dup = await evaluate(`return [...document.querySelectorAll('.ts-chart svg')].map(svg => [...svg.querySelectorAll('g.axis text')].filter(t => /:/.test(t.textContent)).map(t => t.textContent)).find(l => new Set(l).size !== l.length) || null`);
+  if (dup) throw new Error('duplicate tick labels: ' + dup.join(', '));
+});
+await check('runs-per-day chart drills into that day\'s executions', async () => {
+  await go('overview');
+  await waitFor(`document.querySelector('svg[aria-label^="Workflow runs per day"] rect[data-i]')`, 8000);
+  await evaluate(`const r = [...document.querySelectorAll('svg[aria-label^="Workflow runs per day"] rect[data-i]')].pop(); r.dispatchEvent(new MouseEvent('click', { bubbles: true }))`);
+  await waitFor(`location.hash.includes('tab=executions') && location.hash.includes('day=') && [...document.querySelectorAll('button')].some(b => b.textContent.startsWith('Day:'))`);
+  const rows = await evaluate(`return document.querySelectorAll('table[aria-label="Workflow executions"] tbody tr').length`);
+  if (rows < 1) throw new Error('expected today\'s run in the day-filtered list');
+});
+await check('content area has no horizontal overflow at desktop width', async () => {
+  for (const r of ['overview', 'system', 'automations?tab=executions', 'plugins', 'commands']) {
+    await go(r); await sleep(1200);
+    const o = await evaluate(`const c = document.querySelector('main.content'); return c.scrollWidth - c.clientWidth`);
+    if (o > 1) throw new Error(`#/${r} overflows its content area by ${o}px`);
+  }
+});
 await check('layout adapts to a narrow window without overflow', async () => {
   await cdp('Emulation.setDeviceMetricsOverride', { width: 860, height: 800, deviceScaleFactor: 1, mobile: false });
   for (const r of ['overview', 'projects', 'system', 'automations/new']) {
@@ -240,6 +268,15 @@ await check('layout adapts to a narrow window without overflow', async () => {
   await go('projects'); await sleep(500); await shot('narrow-projects', 860, 800);
   await cdp('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
 });
+await check('widening the window again leaves no overflow', async () => {
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+  await go('overview'); await sleep(1500);
+  const o = await evaluate(`const c = document.querySelector('main.content'); return [c.scrollWidth - c.clientWidth, [...c.querySelectorAll('*')].filter(e => e.getBoundingClientRect().right > c.getBoundingClientRect().right + 1).slice(0, 5).map(e => e.tagName + '.' + (e.className.baseVal ?? e.className) + ' ' + Math.round(e.getBoundingClientRect().right))]`);
+  if (o[0] > 1) throw new Error(`overview overflows by ${o[0]}px: ${o[1].join(' | ')}`);
+  const d = await evaluate(`const e = document.documentElement; return [e.scrollWidth - e.clientWidth, [...document.body.querySelectorAll('*')].filter(x => x.getBoundingClientRect().right > e.clientWidth + 1).slice(0, 6).map(x => x.tagName + '.' + (x.className.baseVal ?? x.className) + ' ' + Math.round(x.getBoundingClientRect().right))]`);
+  if (d[0] > 1) throw new Error(`document overflows by ${d[0]}px: ${d[1].join(' | ')}`);
+});
+if (SHOTS) { await go('overview'); await sleep(1500); await evaluate(`const c = document.querySelector('main.content'); c.scrollTop = c.scrollHeight`); await shot('overview-lower'); }
 if (SHOTS) for (const [r, n] of [['overview', 'overview'], ['projects', 'projects'], ['projects?tab=insights', 'project-insights'], ['automations?tab=analytics', 'automation-analytics'], ['plugins', 'plugins'], ['settings/shortcuts', 'settings-shortcuts'], ['automations/new?template=nightly-tests', 'studio-branch'], ['system', 'system-full']]) { await go(r); await sleep(1500); await shot(n); }
 
 // ------------------------------------------------------------------ report

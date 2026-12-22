@@ -19,7 +19,7 @@ import { TEMPLATES } from '../studio/templates.js';
 /** @param {HTMLElement} root @param {any} ctx */
 export default function automations(root, ctx) {
   const q = current().query;
-  const st = { tab: q.get('tab') || 'workflows', days: Number(q.get('days') || 14), status: q.get('status') || '', wf: q.get('wf') || '' };
+  const st = { tab: q.get('tab') || 'workflows', days: Number(q.get('days') || 14), status: q.get('status') || '', wf: q.get('wf') || '', day: Number(q.get('day')) || 0 };
   ctx.setHeader({ crumbs: [{ label: 'Automation Studio' }], actions: [
     Button({ label: 'Templates', icon: 'layers', size: 'sm', variant: 'ghost', onClick: templatesDialog }),
     Button({ label: 'New workflow', icon: 'plus', size: 'sm', variant: 'primary', onClick: () => go('automations/new') }),
@@ -84,13 +84,15 @@ function wfMenu(w) {
 /** @param {any} ctx @param {any} st */
 function executions(ctx, st) {
   const wfs = res('workflows').data || [];
+  const dayChip = st.day ? Button({ label: `Day: ${new Date(st.day).toLocaleDateString([], { month: 'short', day: 'numeric', timeZone: 'UTC' })}`, icon: 'x', size: 'sm', variant: 'ghost', title: 'Clear day filter', onClick: () => { st.day = 0; setQuery({ day: null }); dayChip?.remove(); list.redraw(); } }) : null;
   const filters = h('div', { class: 'toolbar' },
     Select({ label: 'Status', value: st.status, prefix: 'Status:', options: [{ value: '', label: 'Any' }, ...['running', 'queued', 'succeeded', 'failed', 'cancelled', 'interrupted'].map(s => ({ value: s, label: s[0].toUpperCase() + s.slice(1) }))], onChange: (v) => { st.status = v; setQuery({ status: v }); list.redraw(); } }),
-    Select({ label: 'Workflow', value: st.wf, prefix: 'Workflow:', width: '260px', options: [{ value: '', label: 'All' }, ...wfs.map((/** @type {any} */ w) => ({ value: w.id, label: w.name }))], onChange: (v) => { st.wf = v; setQuery({ wf: v }); list.redraw(); } }));
+    Select({ label: 'Workflow', value: st.wf, prefix: 'Workflow:', width: '260px', options: [{ value: '', label: 'All' }, ...wfs.map((/** @type {any} */ w) => ({ value: w.id, label: w.name }))], onChange: (v) => { st.wf = v; setQuery({ wf: v }); list.redraw(); } }),
+    dayChip);
   const list = region(ctx, ['runs'], () => {
     const r = res('runs');
     if (!r.data) return r.status === 'error' ? ErrorState(r.error, R.runs) : Skeleton({ lines: 8 });
-    const rows = r.data.filter((/** @type {any} */ x) => (!st.status || x.status === st.status) && (!st.wf || x.workflow_id === st.wf));
+    const rows = r.data.filter((/** @type {any} */ x) => (!st.status || x.status === st.status) && (!st.wf || x.workflow_id === st.wf) && (!st.day || (x.created_at >= st.day && x.created_at < st.day + 86400e3)));
     return Panel({ title: 'Executions', sub: `${rows.length} of the latest ${r.data.length} runs`, flush: true, body: Table({
       label: 'Workflow executions', rows, rowKey: (x) => x.id, onRow: (x) => go(`automations/run/${x.id}`), sort: { key: 'created', dir: 'desc' },
       empty: EmptyState({ compact: true, icon: 'clock', title: 'No executions match', message: 'Runs appear here when workflows are triggered.' }),
